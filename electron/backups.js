@@ -41,8 +41,11 @@ async function tidy() {
 async function save(data) {
   const lost = await missing(data.files.map((f) => f.id));
   if (lost.length) throw new Error('Some sounds could not be copied into the backup.');
-  const d = new Date(), two = (n) => String(n).padStart(2, '0');
-  const name = `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}T${two(d.getHours())}-${two(d.getMinutes())}-${two(d.getSeconds())}`;
+  const two = (n) => String(n).padStart(2, '0'), have = new Set(await all());
+  const nameOf = (d) => `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}T${two(d.getHours())}-${two(d.getMinutes())}-${two(d.getSeconds())}`;
+  const d = new Date();
+  while (have.has(nameOf(d))) d.setSeconds(d.getSeconds() + 1); // two in the same second both count
+  const name = nameOf(d);
   await write(path.join(ROOT(), `${name}.json`), JSON.stringify({ ...data, made: d.getTime() }));
   await tidy();
   return name;

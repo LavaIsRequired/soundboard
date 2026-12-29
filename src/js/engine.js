@@ -6,6 +6,16 @@ const SHAPER = new URL('./shape-worklet.js', import.meta.url).href;
 /** Virtual cables. Never usable as the real microphone: that would feed back. */
 export const CABLE = /CABLE (In|Out)put|Steam Streaming Microphone/i;
 
+const MAX_VOICES = 24; // sounds at once; the oldest makes room
+const CEILING = -1; // dB. The limiter keeps boosted sounds from clipping.
+/** Leaves everything up to 85% untouched, then bends peaks the limiter was too late for, so they never reach full scale. */
+function softCeiling(ctx) {
+  const into = ctx.createGain(), bend = ctx.createWaveShaper(), n = 8193, knee = 0.85, room = 0.99 - knee;
+  into.gain.value = 0.25; // the curve covers peaks up to four times full scale
+  bend.curve = Float32Array.from({ length: n }, (_, i) => { const x = (i / (n - 1) * 2 - 1) * 4, a = Math.abs(x); return a <= knee ? x : Math.sign(x) * (knee + room * Math.tanh((a - knee) / room)); });
+  into.connect(bend);
+  return [into, bend];
+}
 const MIX_TRIM = dbToGain(-2 * 0.57); // undoes the second output limiter's built-in makeup gain
 
 const reversedCache = new WeakMap(), peakCache = new WeakMap();
@@ -130,7 +140,6 @@ class Voice {
 class Engine extends EventTarget {
   voices = [];
   ringing = new Set(); // source finished, effect tail still sounding
-  lastHit = new Map();
   settings = null;
   game = null;
   comp = 1;
@@ -143,15 +152,15 @@ class Engine extends EventTarget {
     this.rack = new Rack(ctx);
     this.master = g();
     this.limiter = ctx.createDynamicsCompressor();
-    Object.assign(this.limiter.knee, { value: 0 });
-    this.limiter.attack.value = 0.001;
-    this.limiter.release.value = 0.08;
-    this.limiterTrim = g();
+    for (const [k, v] of Object.entries({ knee: 0, attack: 0.001, release: 0.08, ratio: 20, threshold: CEILING })) this.limiter[k].value = v;
+    this.limiterTrim = g(dbToGain(CEILING * 0.57)); // undoes the limiter's built-in makeup gain
     this.post = g();
     this.post.channelCount = 2; this.post.channelCountMode = 'explicit';
     this.monitor = g();
     this.bus.connect(this.rack.input);
-    this.rack.output.connect(this.master);
+    this.rack.output.connect(this.master).connect(this.limiter).connect(this.limiterTrim);
+    const [ceilingIn, ceilingOut] = softCeiling(ctx);
+    this.limiterTrim.connect(ceilingIn); ceilingOut.connect(this.post);
     this.post.connect(this.monitor).connect(ctx.destination);
     const split = ctx.createChannelSplitter(2);
     this.meters = [ctx.createAnalyser(), ctx.createAnalyser()];
@@ -193,13 +202,11 @@ class Engine extends EventTarget {
   // ---------- playing ----------
   play(pad, buffer, { preview = false, dry = false } = {}) {
     this.resume();
-    const s = this.settings, now = performance.now();
-    if (!preview && now - (this.lastHit.get(pad.id) ?? -1e9) < s.retriggerGuard) return null;
-    this.lastHit.set(pad.id, now);
+    const s = this.settings;
     if (preview || pad.mode === 'restart') this.stopPad(pad.id, 0.01);
     if (s.soloMode && !preview) this.stopAll(s.stopFade);
     if (pad.choke) for (const v of [...this.voices]) if (v.pad.choke === pad.choke) this.stopVoice(v);
-    while (this.voices.length >= s.maxVoices) this.stopVoice(this.voices[0], 0.01);
+    while (this.voices.length >= MAX_VOICES) this.stopVoice(this.voices[0], 0.01);
     const v = new Voice(this.ctx, this.bus, pad, buffer, { dry });
     v.src.onended = () => this.finish(v);
     v.start();
@@ -209,7 +216,7 @@ class Engine extends EventTarget {
   }
   finish(v) {
     this.voices = this.voices.filter((x) => x !== v);
-    const tail = this.settings.fxTails && !v.dry ? tailOf(v.pad.effects) + 0.1 : 0.05;
+    const tail = !v.dry ? tailOf(v.pad.effects) + 0.1 : 0.05;
     this.ringing.add(v);
     setTimeout(() => { this.ringing.delete(v); v.dispose(); }, tail * 1000);
     this.emit('voices');
@@ -288,6 +295,81 @@ class Engine extends EventTarget {
       this.micIn.connect(this.micRack.input);
     }
   }
+  chooseMic(inputs) {
+    const s = this.settings, game = this.game;
+    return inputs.find((d) => d.deviceId === s.micDevice) ?? (game?.realMic && inputs.find((d) => d.label.startsWith(game.realMic))) ?? inputs[0];
+  }
+  /** Records the real microphone for a new sound, apart from everything games hear. */
+  async startRecording({ filters = false } = {}) {
+    this.resume();
+    const s = this.settings, ctx = this.ctx, mic = this.chooseMic((await this.devices()).inputs);
+    if (!mic) throw new Error('No microphone was found. Plug one in, or check that Windows allows desktop apps to use it.');
+    let stream;
+    try { stream = await navigator.mediaDevices.getUserMedia({ audio: { deviceId: { exact: mic.deviceId }, noiseSuppression: s.micNoise, echoCancellation: s.micEcho, autoGainControl: s.micAgc } }); }
+    catch { throw new Error('The microphone could not be opened. Check that Windows allows desktop apps to use it.'); }
+    const src = ctx.createMediaStreamSource(stream), an = ctx.createAnalyser(), dest = ctx.createMediaStreamDestination(), parts = [];
+    an.fftSize = 1024;
+    const rack = filters ? new Rack(ctx, s.micFx) : null, level = filters ? worklet(ctx, 'sb-level') : null;
+    if (rack) src.connect(level).connect(rack.input); else src.connect(an);
+    (rack ? rack.output : src).connect(dest);
+    rack?.output.connect(an);
+    const rec = new MediaRecorder(dest.stream, { audioBitsPerSecond: 256000 });
+    rec.ondataavailable = (e) => parts.push(e.data);
+    const ended = new Promise((r) => { rec.onstop = r; });
+    rec.start();
+    const close = () => { stream.getTracks().forEach((t) => t.stop()); src.disconnect(); level?.port.postMessage('stop'); level?.disconnect(); rack?.dispose(); };
+    return {
+      label: mic.label.replace(/ \([0-9a-f]{4}:[0-9a-f]{4}\)$/, ''),
+      level: () => this.peak(an),
+      cancel() { if (rec.state !== 'inactive') rec.stop(); close(); },
+      async stop() {
+        await new Promise((r) => setTimeout(r, rack ? 400 : 120)); // the last word is still on its way
+        if (rec.state !== 'inactive') rec.stop();
+        await ended;
+        close();
+        return ctx.decodeAudioData(await new Blob(parts).arrayBuffer());
+      },
+    };
+  }
+  /** Plays on your own speakers only. Returns a function that stops it. */
+  preview(buffer, onend) {
+    this.resume();
+    const src = this.ctx.createBufferSource(), g = this.ctx.createGain();
+    g.gain.value = volToGain(this.settings.monitorVolume);
+    src.buffer = buffer;
+    src.connect(g).connect(this.ctx.destination);
+    src.onended = () => { g.disconnect(); onend?.(); };
+    src.start();
+    return () => src.stop();
+  }
+  /** Listens where games listen: on the microphone side of the virtual cable. */
+  async openEar(inputName) {
+    const dev = (await this.devices()).cables.find((d) => d.label.startsWith(inputName));
+    if (!dev) throw new Error('the virtual microphone can’t be found.');
+    this.resume();
+    const ctx = this.ctx, stream = await navigator.mediaDevices.getUserMedia({ audio: { deviceId: { exact: dev.deviceId }, echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+    const src = ctx.createMediaStreamSource(stream), band = ctx.createBiquadFilter(), all = ctx.createAnalyser(), one = ctx.createAnalyser();
+    band.type = 'bandpass'; band.frequency.value = 1000; band.Q.value = 8;
+    all.fftSize = one.fftSize = 1024;
+    src.connect(all); src.connect(band).connect(one);
+    return {
+      level: () => this.peak(all),
+      /** Sends a short beep down the same path as your sounds. Returns how loud it arrived, 0 if it didn't. */
+      chime: async () => {
+        const tone = ctx.createOscillator(), g = ctx.createGain(), loudest = async (ms) => { let m = 0; for (let t = 0; t < ms; t += 25) { await new Promise((r) => setTimeout(r, 25)); m = Math.max(m, this.peak(one)); } return m; };
+        await loudest(200);
+        const before = await loudest(500), at = ctx.currentTime + 0.02;
+        tone.frequency.value = 1000;
+        g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(0.2, at + 0.03); g.gain.setValueAtTime(0.2, at + 0.5); g.gain.linearRampToValueAtTime(0, at + 0.6);
+        tone.connect(g).connect(this.master);
+        tone.start(at); tone.stop(at + 0.65);
+        const after = await loudest(1800);
+        g.disconnect();
+        return after > before * 2 ? after : 0;
+      },
+      close() { src.disconnect(); band.disconnect(); stream.getTracks().forEach((t) => t.stop()); },
+    };
+  }
   /** Records the filtered voice for a few seconds, then plays it back on your own speakers. */
   async testVoice(seconds, onstep) {
     if (this.testing) return;
@@ -333,15 +415,6 @@ class Engine extends EventTarget {
     this.levelVoice(s.micFx.some((e) => e.enabled));
     to(this.master.gain, s.muted ? 0 : volToGain(s.masterVolume));
     to(this.monitor.gain, s.monitorEnabled ? volToGain(s.monitorVolume) : 0);
-    if (this.limiterOn !== s.limiter) {
-      this.limiterOn = s.limiter;
-      this.master.disconnect(); this.limiter.disconnect(); this.limiterTrim.disconnect();
-      if (s.limiter) this.master.connect(this.limiter).connect(this.limiterTrim).connect(this.post);
-      else this.master.connect(this.post);
-    }
-    this.limiter.ratio.value = 20;
-    this.limiter.threshold.value = s.limiterCeiling;
-    this.limiterTrim.gain.value = dbToGain(s.limiterCeiling * 0.57); // undo the node's built-in makeup gain
     // Route changes are serialized: each reads the newest settings.
     if (this.routeQueued) return this.routing;
     this.routeQueued = true;
@@ -376,7 +449,7 @@ class Engine extends EventTarget {
     this.secondOn = on;
 
     const wantMic = (this.testing || (on && (game || s.micEnabled))) && !s.micMuted;
-    const mic = inputs.find((d) => d.deviceId === s.micDevice) ?? (game?.realMic && inputs.find((d) => d.label.startsWith(game.realMic))) ?? inputs[0];
+    const mic = this.chooseMic(inputs);
     const key = wantMic && mic ? [mic.deviceId, s.micNoise, s.micEcho, s.micAgc].join() : '';
     if (key !== this.micKey) {
       this.micStream?.getTracks().forEach((t) => t.stop());
@@ -485,6 +558,47 @@ export function encodeWav(buffer) {
   const data = Array.from({ length: ch }, (_, c) => buffer.getChannelData(c));
   for (let i = 0, o = 44; i < n; i++) for (let c = 0; c < ch; c++, o += 2) out.setInt16(o, clamp(data[c][i], -1, 1) * 32767, true);
   return new Blob([out.buffer], { type: 'audio/wav' });
+}
+
+const SPEAKERS = { 5: [[1, 0], [0, 1], [0.7, 0.7], [0.5, 0], [0, 0.5]], 6: [[1, 0], [0, 1], [0.7, 0.7], [0, 0], [0.5, 0], [0, 0.5]], 8: [[1, 0], [0, 1], [0.7, 0.7], [0, 0], [0.5, 0], [0, 0.5], [0.5, 0], [0, 0.5]] };
+/**
+ * Makes audio no bigger than it needs to be before it is stored: 48 kHz at most, since sound cards can run at
+ * four times that, and stereo at most. Surround sound is mixed down so voices in the center channel aren't lost.
+ */
+export function compact(buffer) {
+  const ch = buffer.numberOfChannels, rate = Math.min(48000, buffer.sampleRate);
+  if (ch <= 2 && rate === buffer.sampleRate) return buffer;
+  const ctx = new OfflineAudioContext(Math.min(2, ch), Math.ceil(buffer.duration * rate), rate), src = ctx.createBufferSource();
+  src.buffer = buffer;
+  if (SPEAKERS[ch]) {
+    const split = ctx.createChannelSplitter(ch), join = ctx.createChannelMerger(2);
+    src.connect(split);
+    SPEAKERS[ch].forEach((sides, c) => sides.forEach((v, side) => { if (v) { const g = ctx.createGain(); g.gain.value = v; split.connect(g, c); g.connect(join, 0, side); } }));
+    join.connect(ctx.destination);
+  } else src.connect(ctx.destination);
+  src.start();
+  return ctx.startRendering();
+}
+/** Packs long audio as AAC, about eight times smaller. Falls back to WAV if this computer can't. */
+export async function encodeSmall(buffer) {
+  const ch = buffer.numberOfChannels, rate = buffer.sampleRate, config = { codec: 'mp4a.40.2', sampleRate: rate, numberOfChannels: ch, bitrate: 96000 * ch, aac: { format: 'adts' } };
+  if (buffer.duration < 20 || !globalThis.AudioEncoder || !(await AudioEncoder.isConfigSupported(config).catch(() => ({}))).supported) return encodeWav(buffer);
+  const parts = [], step = 1024 * 16;
+  let failed = null;
+  const enc = new AudioEncoder({ output: (c) => { const b = new Uint8Array(c.byteLength); c.copyTo(b); parts.push(b); }, error: (e) => { failed = e; } });
+  try {
+    enc.configure(config);
+    for (let i = 0; i < buffer.length && !failed; i += step) {
+      const n = Math.min(step, buffer.length - i), data = new Float32Array(n * ch);
+      for (let c = 0; c < ch; c++) data.set(buffer.getChannelData(c).subarray(i, i + n), c * n);
+      const a = new AudioData({ format: 'f32-planar', sampleRate: rate, numberOfFrames: n, numberOfChannels: ch, timestamp: Math.round((i / rate) * 1e6), data });
+      enc.encode(a); a.close();
+      if (enc.encodeQueueSize > 60) await new Promise((r) => setTimeout(r));
+    }
+    await enc.flush();
+    enc.close();
+  } catch (e) { failed ??= e; }
+  return failed ? encodeWav(buffer) : new Blob(parts, { type: 'audio/aac' });
 }
 
 /** Loudest sample per column, 0..1. */

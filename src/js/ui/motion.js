@@ -17,7 +17,7 @@ function run(el, frames, ms, opts) {
   const k = scale();
   return k && el.isConnected && !document.hidden ? el.animate(frames, { duration: ms * k, easing: EASE, ...opts }).finished.catch(() => {}) : Promise.resolve();
 }
-export const enter = (el, { x = 0, y = 4, size = 1, ms = 170 } = {}) => run(el, [{ opacity: 0, transform: `translate(${x}px, ${y}px) scale(${size})` }, { opacity: 1, transform: 'none' }], ms);
+export const enter = (el, { x = 0, y = 4, size = 1, ms = 170, delay = 0 } = {}) => run(el, [{ opacity: 0, transform: `translate(${x}px, ${y}px) scale(${size})` }, { opacity: 1, transform: 'none' }], ms, delay && { delay: delay * scale(), fill: 'backwards' });
 /** Fades an element out, then removes it. */
 export async function leave(el, { x = 0, y = 0, ms = 110 } = {}) {
   el.style.pointerEvents = 'none';

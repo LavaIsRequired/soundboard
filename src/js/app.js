@@ -2,11 +2,12 @@ import { addFiles, go, initHotkeys, switchConfig, switchProfile, ui } from './ac
 import { engine } from './engine.js';
 import { gameMic, startGameMic } from './gamemic.js';
 import { startUpdates } from './update.js';
+import { startBackups } from './backup.js';
 import { commit, loadState, on, setSetting, store, warmUp } from './state.js';
 import { startHistory } from './history.js';
 import { formatTime } from './util.js';
 import { boardPage, markPlaying, showProgress, tickPads, wave } from './ui/board.js';
-import { closePanel, h, icon, iconButton, initTips, select, setTips, setToastTime, slider, toast } from './ui/components.js';
+import { closePanel, h, icon, iconButton, initTips, select, setToastTime, slider, toast } from './ui/components.js';
 import { crossfade, enter, flip, keepFocus, setMotion } from './ui/motion.js';
 import { editorView } from './ui/editor.js';
 import { effectsPage, gameMicPage, libraryPage, newProfile, profileMenu, settingsPage, shortcutHelp } from './ui/pages.js';
@@ -99,8 +100,8 @@ function tickMeters() {
 
 // ---------- look ----------
 const light = matchMedia('(prefers-color-scheme: light)');
-const LOOK = ['theme', 'accent', 'padStyle', 'padSize', 'padShape', 'padText', 'corners', 'uiScale', 'font', 'motion', 'tips', 'toastTime', 'padGlow'];
-const PADS = ['padFit', 'padSize', 'padShape', 'uiScale', 'showWaveforms', 'showHotkeys', 'showDuration', 'showFx', 'waveStyle', 'sort', 'numberKeys', 'hotkeysEnabled'];
+const LOOK = ['theme', 'accent', 'padStyle', 'padSize', 'padShape', 'padText', 'corners', 'uiScale', 'font', 'motion', 'toastTime'];
+const PADS = ['padSize', 'padShape', 'uiScale', 'waveStyle', 'sort', 'hotkeysEnabled'];
 const pick = (keys) => keys.map((k) => store.settings[k]).join('|');
 const FONTS = { din: 'Bahnschrift, "DIN Alternate", "Segoe UI", sans-serif', plain: '"Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif', wide: 'Verdana, "DejaVu Sans", sans-serif' };
 let lookNow = '', padsNow = '', themeNow = '';
@@ -113,7 +114,7 @@ function updateLook() {
 }
 function applyLook() {
   const s = store.settings, root = document.documentElement;
-  setMotion(s.motion); setTips(s.tips); setToastTime(+s.toastTime);
+  setMotion(s.motion); setToastTime(+s.toastTime);
   root.dataset.shape = s.padShape;
   root.dataset.theme = s.theme === 'system' ? (light.matches ? 'putty' : 'graphite') : s.theme;
   root.dataset.pads = s.padStyle;
@@ -190,11 +191,14 @@ async function start() {
   addEventListener('keydown', (e) => { if (e.key === 'Escape' && (ui.editing || ui.selecting) && !e.defaultPrevented && !document.querySelector('dialog[open]')) { if (ui.selecting) { ui.selecting = null; commit('selection'); } else { ui.editing = null; drawEditor(); } } });
   drawRail(); drawPage(); buildTransport(); dropFiles(); initTips(); initHotkeys();
   document.body.classList.add('ready');
+  // One quiet ripple across the board when the app opens.
+  [...document.querySelectorAll('.pad')].slice(0, 60).forEach((el, i) => enter(el, { y: 10, ms: 260, delay: Math.min(i, 14) * 22 }));
   engine.applySettings(store.settings);
   window.desktop?.applyWindow({ ...store.s.app });
   frame();
   startGameMic();
   startUpdates();
+  startBackups(() => toast('The automatic backup could not be saved. The disk may be full.', { bad: true }));
   warmUp();
 }
 start().catch((e) => { console.error(e); $('main').replaceChildren(h('div', { class: 'empty' }, h('h2', {}, 'Soundboard couldn’t start'), h('p', {}, e.message))); });

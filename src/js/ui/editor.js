@@ -233,7 +233,7 @@ export function editorView(id) {
     ];
   }
   function triggerTab() {
-    const hint = () => (!pad.hotkey ? 'Click, then press a key or combination' : !window.desktop ? 'Works while this page is in front' : isGlobalSafe(pad.hotkey) || store.settings.globalPlainKeys ? 'Works everywhere, including in games' : 'Works only while Soundboard is in front. Add Ctrl or Alt, or use an F key, to use it in games.');
+    const hint = () => (!pad.hotkey ? 'Press a key or combination' : !window.desktop ? 'Works while this page is in front' : isGlobalSafe(pad.hotkey) || store.settings.globalPlainKeys ? 'Works everywhere, including in games' : 'Works only while Soundboard is in front. Add Ctrl or Alt, or use an F key, to use it in games.');
     return [
       row('Hotkey', hotkeyInput('Hotkey', pad.hotkey, (v) => { claimHotkey(v, pad); pad.hotkey = v; commit('board'); draw(); }), hint()),
       row('When pressed', select('When pressed', pad.mode, MODES, (v) => { pad.mode = v; commit(); })),
@@ -244,7 +244,7 @@ export function editorView(id) {
   function lookTab() {
     const groups = [...new Set(store.profile.pads.map((p) => p.group).filter(Boolean))];
     return [
-      row('Symbol or picture', lookPicker(pad, (v) => { Object.assign(pad, v); commit('board'); }), 'Helps you find the sound at a glance'),
+      row('Symbol or picture', lookPicker(pad, (v) => { Object.assign(pad, v); commit('board'); }), 'Shown on the pad'),
       row('Category', suggestInput('Category', pad.group, groups, 'None', (v) => { pad.group = v; commit('board'); }), 'Adds a filter above the board'),
       row('Color', swatches(COLORS, pad.color, (c) => { pad.color = c; commit('board'); wave.draw(); })),
     ];

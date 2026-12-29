@@ -6,9 +6,11 @@ import { VOICE_PRESETS, VOICE_START } from '../presets.js';
 import { gameMic, installDriver, turnOff, turnOn } from '../gamemic.js';
 import { exportBackup, exportConfig, exportPresets, exportProfile, importData, readFile, restoreBackup } from '../io.js';
 import { COLORS, commit, DEFAULTS, eraseAll, files, normalizeConfig, normalizeProfile, normalizeSettings, setSetting, store } from '../state.js';
+import { backUp, backupLabel, restoreAuto } from '../backup.js';
+import { checkHearing, hearing } from '../hearing.js';
 import { clone, formatBytes, uid } from '../util.js';
 import { askName, button, confirmBox, h, hotkeyInput, icon, iconButton, infoBox, menu, pickFiles, select, slider, swatches, tabs, toast, toggle, undoToast } from './components.js';
-import { enter } from './motion.js';
+import { enter, keepFocus } from './motion.js';
 import { MODES } from './editor.js';
 import { rackView } from './rack.js';
 
@@ -18,55 +20,48 @@ const R = (key, label, hint, q) => ({ key, label, hint, type: 'range', q });
 const T = (key, label, hint, extra) => ({ key, label, hint, type: 'toggle', ...extra });
 const S = (key, label, hint, options) => ({ key, label, hint, type: 'select', options });
 const K = (key, label) => ({ key, label, type: 'hotkey' });
+// `when` hides a setting until the one it belongs to is on.
 const SECTIONS = [
   ['Output', [
     { key: 'monitorDevice', label: 'Your speakers or headphones', hint: 'Where you hear your sounds', type: 'output' },
-    T('monitorEnabled', 'Hear sounds yourself', 'Turn off to send sounds only to games and the second output'), R('monitorVolume', 'Your volume', 'Only changes what you hear', VOL), R('masterVolume', 'Main volume', 'Changes what everyone hears', VOL),
-    T('limiter', 'Limiter', 'Catches peaks so boosted sounds don’t clip. Turn off for raw distortion.'), R('limiterCeiling', 'Limiter ceiling', 'Loudest level allowed', { min: -12, max: 0, def: -1, unit: 'dB' }),
+    T('monitorEnabled', 'Hear sounds yourself', 'Turn off to send sounds only to games and the second device'), { ...R('monitorVolume', 'Your volume', 'Only changes what you hear. The slider at the bottom of the window changes it for everyone.', VOL), when: 'monitorEnabled' },
+    T('secondEnabled', 'Send to a second device', 'For streaming software or your own virtual cable. Game mic replaces this while it is on.'), { key: 'secondDevice', label: 'Second device', type: 'output', when: 'secondEnabled' }, { ...R('secondVolume', 'Second device volume', 'Also sets how loud sounds are in Game mic', VOL), when: 'secondEnabled' }, { ...T('micEnabled', 'Include your microphone', 'Sends your voice to the second device too'), when: 'secondEnabled' },
     S('latency', 'Response time', 'Pick a slower option if you hear crackling. Applies after a reload.', [['interactive', 'Fastest'], ['balanced', 'Balanced'], ['playback', 'Most stable']]),
   ]],
-  ['Second output', [
-    T('secondEnabled', 'Send to a second device', 'For streaming software or your own virtual cable. Game mic replaces this while it is on.'), { key: 'secondDevice', label: 'Second device', type: 'output' }, R('secondVolume', 'Second output volume', 'Also sets how loud sounds are in Game mic', VOL),
-  ]],
   ['Microphone', [
-    { key: 'micDevice', label: 'Your real microphone', hint: 'Mixed with your sounds', type: 'input' }, T('micEnabled', 'Mix microphone into second output', 'Always on while Game mic is running'), T('micMuted', 'Mute microphone', 'Sounds still play'), R('micVolume', 'Microphone volume', '', { min: 0, max: 2, def: 1, unit: '%' }),
+    { key: 'micDevice', label: 'Your real microphone', hint: 'Mixed with your sounds', type: 'input' }, R('micVolume', 'Microphone volume', '', { min: 0, max: 2, def: 1, unit: '%' }),
     T('micNoise', 'Noise suppression', 'Removes fans and hum from your voice'), T('micEcho', 'Echo cancellation', 'Use if you play sounds on speakers'), T('micAgc', 'Automatic voice level', 'Raises quiet speech'),
     T('voiceShape', 'Get past strict noise filters', 'Makes sounds more voice-like for games that cut them out. It changes how others hear them, so leave it off if they already come through.'),
-    T('duckEnabled', 'Lower sounds while you talk', 'Only for people listening through your mic'), R('duckAmount', 'Lower by', '', { min: 3, max: 40, def: 12, unit: 'dB less' }), R('duckThreshold', 'Talking starts at', 'Raise this if background noise triggers it', { min: -60, max: -10, def: -35, unit: 'dB' }),
+    T('duckEnabled', 'Lower sounds while you talk', 'Only for people listening through your mic'), { ...R('duckAmount', 'Lower by', '', { min: 3, max: 40, def: 12, unit: 'dB less' }), when: 'duckEnabled' }, { ...R('duckThreshold', 'Talking starts at', 'Raise this if background noise triggers it', { min: -60, max: -10, def: -35, unit: 'dB' }), when: 'duckEnabled' },
   ]],
   ['Playback', [
-    T('soloMode', 'One sound at a time', 'A new sound stops the others'), R('maxVoices', 'Most sounds at once', 'The oldest stops when you go over', { min: 1, max: 64, def: 24, step: 1 }), R('stopFade', 'Fade when stopping', '', { min: 0, max: 3, def: 0.08, unit: 's' }),
-    R('retriggerGuard', 'Ignore repeat presses within', 'Prevents accidental double hits', { min: 0, max: 1000, def: 0, step: 10, unit: 'ms' }), T('fxTails', 'Let echoes ring out', 'Reverb and echo finish after the sound ends'), T('stopOnSwitch', 'Stop sounds when changing profile', ''),
-  ]],
-  ['New sounds', [
-    S('defaultMode', 'When pressed', 'Starting behavior for sounds you add', MODES), R('defaultVolume', 'Starting volume', '', VOL), T('autoNormalize', 'Even out loudness', 'Quiet and loud files play at a similar level'), T('autoTrim', 'Trim silence', 'Skips silence at both ends. The file itself isn’t cut.'),
-    R('silenceDb', 'Silence is below', '', { min: -80, max: -20, def: -50, unit: 'dB' }), T('autoColor', 'Vary colors', 'Gives each new sound the next color'),
+    S('defaultMode', 'New sounds, when pressed', 'Each sound can be changed in its editor', MODES), T('soloMode', 'One sound at a time', 'A new sound stops the others'), R('stopFade', 'Fade when stopping', '', { min: 0, max: 3, def: 0.08, unit: 's' }),
   ]],
   ['Hotkeys', [
     { label: 'Keyboard shortcuts', hint: 'Everything you can do without a mouse', type: 'help' },
-    T('hotkeysEnabled', 'Use hotkeys', ''), T('globalHotkeys', 'Work in games and other apps', 'For Ctrl or Alt combinations and F keys', { desktop: true }), T('globalPlainKeys', 'Capture single keys everywhere', 'Includes letters and the number pad. Those keys stop typing in other apps.', { desktop: true }), T('numberKeys', 'Keys 1 to 9 play the first nine sounds', 'While Soundboard is in front'),
-    K('hkStop', 'Stop all sounds'), K('hkMute', 'Mute sounds'), K('hkMic', 'Mute microphone'), K('hkRandom', 'Play a random sound'), K('hkNext', 'Next profile'), K('hkPrev', 'Previous profile'),
+    T('hotkeysEnabled', 'Use hotkeys', 'Ctrl or Alt combinations and F keys work in games and other apps'), { ...T('globalPlainKeys', 'Single keys work everywhere too', 'Letters and the number pad play sounds in games, and also while you type in other apps', { desktop: true }), when: 'hotkeysEnabled' }, { ...S('hotkeyMode', 'Keys used as hotkeys', 'Sharing also lets “hold to play” stop when you let go. Reserve them only if a game run as administrator ignores your hotkeys.', [['share', 'Share with other apps'], ['own', 'Reserve the keys']]), desktop: true, when: 'hotkeysEnabled' },
+    ...[K('hkStop', 'Stop all sounds'), K('hkMute', 'Mute sounds'), K('hkMic', 'Mute microphone'), K('hkRandom', 'Play a random sound'), K('hkNext', 'Next profile'), K('hkPrev', 'Previous profile')].map((k) => ({ ...k, when: 'hotkeysEnabled' })),
   ]],
   ['Appearance', [
     S('theme', 'Theme', '', [['petrol', 'Petrol'], ['graphite', 'Graphite'], ['midnight', 'Midnight'], ['plum', 'Plum'], ['putty', 'Putty (light)'], ['contrast', 'High contrast'], ['system', 'Match Windows']]), { key: 'accent', label: 'Accent color', type: 'color' }, S('font', 'Lettering', 'Used for titles, sound names and numbers', [['din', 'Technical'], ['plain', 'Plain'], ['wide', 'Wide and readable']]),
-    S('padStyle', 'Pad style', '', [['tint', 'Tinted'], ['solid', 'Solid'], ['outline', 'Outline']]), S('padShape', 'Pad shape', '', [['compact', 'Compact'], ['standard', 'Standard'], ['tall', 'Tall']]),
-    R('padSize', 'Pad size', '', { min: 120, max: 280, def: 168, step: 4, unit: 'px' }), R('padText', 'Pad text size', '', { min: 12, max: 24, def: 15, step: 1, unit: 'px' }), R('corners', 'Pad corner rounding', '', { min: 0, max: 24, def: 8, step: 1, unit: 'px' }),
-    T('padFit', 'Fill the space', 'Pads grow when there is room. Pad size sets the smallest size.'), T('padGlow', 'Glow with the sound', 'Playing pads light up with their loudness'), T('showWaveforms', 'Show waveforms', ''), S('waveStyle', 'Waveform style', '', [['bars', 'Bars'], ['filled', 'Filled'], ['line', 'Line']]), T('showHotkeys', 'Show hotkeys', ''), T('showDuration', 'Show length', ''), T('showFx', 'Show effects label', 'Marks sounds that have effects'), T('fxGraphs', 'Show effect graphs', 'Live pictures of what each effect does'),
+    S('padStyle', 'Pad style', '', [['tint', 'Tinted'], ['solid', 'Solid'], ['outline', 'Outline']]), S('padShape', 'Pad shape', 'Compact has no room for waveforms', [['compact', 'Compact'], ['standard', 'Standard'], ['tall', 'Tall']]), S('waveStyle', 'Waveforms', '', [['bars', 'Bars'], ['filled', 'Filled'], ['line', 'Line'], ['none', 'Hidden']]),
+    R('padSize', 'Smallest pad size', 'Pads grow when there is room', { min: 120, max: 280, def: 168, step: 4, unit: 'px' }), R('padText', 'Pad text size', '', { min: 12, max: 24, def: 15, step: 1, unit: 'px' }), R('corners', 'Pad corner rounding', '', { min: 0, max: 24, def: 8, step: 1, unit: 'px' }),
   ]],
   ['Accessibility', [
     R('uiScale', 'Interface size', 'Makes all text and controls larger or smaller', { min: 0.8, max: 1.4, def: 1, step: 0.05, unit: '%' }), S('motion', 'Animations', 'Normal turns them off if Windows is set to reduce animations', [['normal', 'Normal'], ['quick', 'Quick'], ['relaxed', 'Relaxed'], ['off', 'Off']]),
-    S('toastTime', 'Messages stay for', 'Messages with Undo and errors stay longer', [['3', '3 seconds'], ['5', '5 seconds'], ['10', '10 seconds'], ['0', 'Until dismissed']]), T('tips', 'Show tips on hover', 'Short explanations beside the pointer'),
+    S('toastTime', 'Messages stay for', 'Messages with Undo and errors stay longer', [['3', '3 seconds'], ['5', '5 seconds'], ['10', '10 seconds'], ['0', 'Until dismissed']]),
   ]],
   ['Window', [
-    { label: 'Version', hint: 'New versions are found automatically', type: 'version' },
-    { app: 'alwaysOnTop', label: 'Stay on top of other windows', type: 'app' }, { app: 'closeToTray', label: 'Keep running when closed', hint: 'Hotkeys and Game mic keep working. Quit from the tray icon.', type: 'app' }, { app: 'launchAtLogin', label: 'Start with Windows', hint: 'Starts hidden in the tray.', type: 'app' },
+    { label: 'Version', hint: 'Updates install by themselves', type: 'version' },
+    { app: 'alwaysOnTop', label: 'Stay on top of other windows', type: 'app' }, { app: 'closeToTray', label: 'Keep running when closed', hint: 'Hotkeys and Game mic keep working. Quit from the tray icon.', type: 'app' }, { app: 'launchAtLogin', label: 'Start with Windows', hint: 'Starts hidden in the tray', type: 'app' },
   ], true],
   ['Data', []],
 ];
+const PARENTS = new Set(SECTIONS.flatMap(([, items]) => items.map((it) => it.when)));
 let section = 'Output', query = '';
 
-function control(it, devices) {
-  const s = store.settings, set = (v) => setSetting(it.key, v);
+function control(it, devices, redraw) {
+  const s = store.settings, set = (v) => { setSetting(it.key, v); if (PARENTS.has(it.key)) redraw(); };
   if (it.type === 'help') return button('Show list', shortcutHelp);
   if (it.type === 'version') return versionRow();
   if (it.type === 'app') return toggle(it.label, store.s.app[it.app], (v) => { store.s.app[it.app] = v; commit('window'); });
@@ -85,22 +80,41 @@ function versionRow() {
   const text = h('span', { role: 'status' }), show = (t) => { text.textContent = t; };
   show(update.latest ? `${update.current}, ${update.latest} is ready` : update.current);
   if (update.latest) { const b = button('Update', () => installUpdate(b), { kind: 'primary' }); return h('div', { class: 'row' }, text, b); }
-  return h('div', { class: 'row' }, text, button('Check now', async () => { const r = await checkForUpdate(); if (!r.latest) show(`${r.current} is the latest`); }));
+  return h('div', { class: 'row' }, text, button('Check now', async () => { show('Checking…'); const r = await checkForUpdate(true); if (!r.latest) show(r.problem ? `${r.current}. ${r.problem}` : `${r.current} is the latest`); }));
 }
-const settingRow = (it, devices) => h('div', { class: 'field' }, h('div', { class: 'field-label' }, h('span', {}, it.label), it.hint && h('small', {}, it.hint)), control(it, devices));
+const settingRow = (it, devices, redraw) => h('div', { class: 'field' }, h('div', { class: 'field-label' }, h('span', {}, it.label), it.hint && h('small', {}, it.hint)), control(it, devices, redraw));
 
 export function shortcutHelp() {
-  const s = store.settings, rows = [['Ctrl+F', 'Search'], ['1 to 9', 'Play the first nine sounds'], ['Arrow keys', 'Move between sounds'], ['Enter or Space', 'Play the highlighted sound'], ['F2', 'Edit the highlighted sound'], ['Delete', 'Delete the highlighted sound'], ['Shift+F10', 'Open options for the highlighted sound'], ['Ctrl+Z', 'Undo'], ['Ctrl+Y', 'Redo'], ['Mouse wheel on a waveform', 'Zoom in or out'], ['Shift and wheel', 'Move along a zoomed waveform'], ['Escape', 'Close the editor or a menu'], ['Enter on a slider', 'Type an exact value'], ['F1', 'Show this list'], [s.hkStop, 'Stop all sounds'], [s.hkMute, 'Mute sounds'], [s.hkMic, 'Mute microphone'], [s.hkRandom, 'Play a random sound'], [s.hkNext, 'Next profile'], [s.hkPrev, 'Previous profile']];
+  const s = store.settings, rows = [['Ctrl+F', 'Search'], ['1 to 9', 'Play the first nine sounds'], ['Arrow keys', 'Move between sounds'], ['Enter or Space', 'Play the highlighted sound'], ['F2', 'Edit the highlighted sound'], ['Delete', 'Delete the highlighted sound'], ['Shift+F10', 'Open its options'], ['Ctrl+Z', 'Undo'], ['Ctrl+Y', 'Redo'], ['Mouse wheel on a waveform', 'Zoom in or out'], ['Shift and wheel', 'Move along a zoomed waveform'], ['Escape', 'Close the editor or a menu'], ['Enter on a slider', 'Type an exact value'], ['F1', 'Show this list'], [s.hkStop, 'Stop all sounds'], [s.hkMute, 'Mute sounds'], [s.hkMic, 'Mute microphone'], [s.hkRandom, 'Play a random sound'], [s.hkNext, 'Next profile'], [s.hkPrev, 'Previous profile']];
   return infoBox('Keyboard shortcuts', h('dl', { class: 'keys', tabindex: 0 }, rows.filter(([k]) => k).map(([k, t]) => h('div', {}, h('dt', {}, h('kbd', {}, k)), h('dd', {}, t)))));
 }
 
+function autoBackups(act) {
+  const picks = h('div', { class: 'row' });
+  const draw = async () => {
+    const list = await desktop.backup.list().catch(() => []);
+    if (!list.length) return picks.replaceChildren(h('span', { class: 'dim' }, 'None yet'));
+    let chosen = list[0].name;
+    picks.replaceChildren(select('Earlier versions', chosen, list.map((b) => [b.name, backupLabel(b)]), (v) => { chosen = v; }), button('Restore', async () => {
+      const b = list.find((x) => x.name === chosen);
+      if (!await confirmBox('Go back to this version?', `Your boards, settings and presets return to how they were: ${backupLabel(b)}. What you have now is backed up first, so you can come back.`, 'Restore', false)) return;
+      try { await restoreAuto(chosen); location.reload(); } catch { toast('That backup could not be restored.', { bad: true }); }
+    }));
+  };
+  draw();
+  return [act('Earlier versions', 'Soundboard backs up by itself and keeps the last few versions, plus one for each of the last 14 days you changed something', picks),
+    act('Back up now', 'Kept with the automatic ones on this computer', button('Back up now', async () => {
+      try { toast(await backUp('By hand', { force: true }) ? 'Backed up.' : 'There are no sounds to back up yet.'); draw(); } catch { toast('The backup could not be saved. The disk may be full.', { bad: true }); }
+    }), button('Open folder', () => desktop.backup.open()))];
+}
 function dataPanel() {
   const size = h('span', {}, 'Measuring…');
   files.size().then((n) => { size.textContent = `${formatBytes(n)} of audio, stored on this computer`; });
   const act = (label, hint, ...b) => h('div', { class: 'field' }, h('div', { class: 'field-label' }, h('span', {}, label), h('small', {}, hint)), h('div', { class: 'row' }, b));
   return [
     h('div', { class: 'field' }, h('div', { class: 'field-label' }, h('span', {}, 'Storage')), size),
-    act('Full backup', 'Every profile, config, preset and sound in one file', button('Save backup', () => exportBackup().catch(() => toast('The backup could not be saved.', { bad: true }))), button('Restore', async () => {
+    ...(window.desktop ? autoBackups(act) : []),
+    act('Backup file', 'Every profile, config, preset and sound in one file, to keep elsewhere or move to another computer', button('Save backup', () => exportBackup().catch(() => toast('The backup could not be saved.', { bad: true }))), button('Restore', async () => {
       const [f] = await pickFiles('.json');
       if (!f) return;
       try {
@@ -115,27 +129,30 @@ function dataPanel() {
       commit('settings', 'board', 'rebuild');
       undoToast('Settings reset.', () => { c.settings = before; commit('settings', 'board', 'rebuild'); });
     })),
-    act('Erase everything', 'Removes all sounds, profiles and configs', button('Erase', async () => { if (await confirmBox('Erase everything?', 'All sounds, profiles, configs and presets are deleted from this computer. This can’t be undone.', 'Erase everything')) { await eraseAll(); location.reload(); } }, { kind: 'danger' })),
+    act('Erase everything', 'Removes all sounds, profiles, configs and automatic backups', button('Erase', async () => { if (await confirmBox('Erase everything?', 'All sounds, profiles, configs, presets and automatic backups are deleted from this computer. This can’t be undone.', 'Erase everything')) { await window.desktop?.backup.erase(); await eraseAll(); location.reload(); } }, { kind: 'danger' })),
   ];
 }
 export function settingsPage() {
   const nav = h('nav', { class: 'sub-nav', 'aria-label': 'Settings sections' }), body = h('div', { class: 'panel settings-body' });
   const list = SECTIONS.filter(([, , desktopOnly]) => window.desktop || !desktopOnly);
   if (!list.some(([n]) => n === section)) section = 'Output';
-  const usable = (it) => window.desktop || !it.desktop;
-  async function draw() {
-    const devices = await engine.devices(), q = query.trim().toLowerCase();
-    nav.replaceChildren(...list.map(([n]) => h('button', { type: 'button', 'aria-current': !q && n === section ? 'page' : null, onclick: () => { section = n; query = search.value = ''; draw().then(() => { enter(body, { y: 3, ms: 140 }); nav.querySelector('[aria-current]')?.focus({ preventScroll: true }); }); } }, n)));
+  const usable = (it) => (window.desktop || !it.desktop) && (!it.when || store.settings[it.when]);
+  const redraw = () => keepFocus(body, draw);
+  let devices = { outputs: [], inputs: [] };
+  const load = async () => { devices = await engine.devices(); draw(); };
+  function draw() {
+    const q = query.trim().toLowerCase();
+    nav.replaceChildren(...list.map(([n]) => h('button', { type: 'button', 'aria-current': !q && n === section ? 'page' : null, onclick: () => { section = n; query = search.value = ''; draw(); enter(body, { y: 3, ms: 140 }); nav.querySelector('[aria-current]')?.focus({ preventScroll: true }); } }, n)));
     if (q) {
-      const hits = list.flatMap(([n, items]) => items.filter((it) => usable(it) && `${n} ${it.label} ${it.hint ?? ''}`.toLowerCase().includes(q)));
-      body.replaceChildren(h('h2', {}, 'Results'), ...(hits.length ? hits.map((it) => settingRow(it, devices)) : [h('p', { class: 'dim' }, 'No settings match that search.')]));
+      const hits = list.flatMap(([n, items]) => items.filter((it) => (window.desktop || !it.desktop) && `${n} ${it.label} ${it.hint ?? ''}`.toLowerCase().includes(q)));
+      body.replaceChildren(h('h2', {}, 'Results'), ...(hits.length ? hits.map((it) => settingRow(it, devices, redraw)) : [h('p', { class: 'dim' }, 'No settings match that search.')]));
     } else {
       const [n, items] = list.find(([x]) => x === section);
-      body.replaceChildren(h('h2', {}, n), ...(n === 'Data' ? dataPanel() : items.filter(usable).map((it) => settingRow(it, devices))));
+      body.replaceChildren(h('h2', {}, n), ...(n === 'Data' ? dataPanel() : items.filter(usable).map((it) => settingRow(it, devices, redraw))));
     }
   }
-  const search = h('input', { type: 'search', placeholder: 'Search settings', 'aria-label': 'Search settings', title: 'Ctrl+F', value: query, oninput: (e) => { query = e.target.value; draw(); } });
-  draw();
+  const search = h('input', { type: 'search', placeholder: 'Search', 'aria-label': 'Search settings', title: 'Ctrl+F', value: query, oninput: (e) => { query = e.target.value; draw(); } });
+  load();
   return h('div', { class: 'page' }, h('div', { class: 'toolbar' }, h('h1', {}, 'Settings'), h('span', { class: 'dim' }, `Saved in “${store.config.name}”`), h('span', { class: 'grow' }), h('div', { class: 'search' }, icon('search'), search)), h('div', { class: 'split' }, nav, body));
 }
 
@@ -180,7 +197,7 @@ export function libraryPage() {
     const active = p === store.profile;
     return h('li', { class: active ? 'active' : '', 'data-row': p.id }, h('span', { class: 'dot', style: { '--c': p.color } }), h('div', { class: 'grow' }, h('strong', {}, p.name), h('small', {}, `${p.pads.length} sound${p.pads.length === 1 ? '' : 's'}${active ? ', open now' : ''}`)),
       h('label', { class: 'inline' }, h('small', {}, 'Uses config'), select(`Config for ${p.name}`, p.configId ?? '', [['', 'Whichever is on'], ...configs.map((c) => [c.id, c.name])], (v) => { p.configId = v || null; if (active && v) switchConfig(v); else commit('profiles'); })),
-      button(active ? 'Open' : 'Switch', () => { switchProfile(p.id); go('board'); }),
+      button(active ? 'Open' : 'Switch', () => { switchProfile(p.id); go('board'); }, { kind: 'swap' }),
       iconButton('more', `Options for ${p.name}`, (e) => profileMenu(p, e.currentTarget)));
   };
   const configRow = (c) => {
@@ -216,7 +233,7 @@ export function effectsPage() {
   show();
   const page = h('div', { class: 'page' }, h('div', { class: 'toolbar' }, h('h1', {}, 'Effects'), h('span', { class: 'grow' }), undoBtn, redoBtn),
     tabs('Effect targets', [['masterFx', 'All sounds'], ['micFx', 'Your voice']], rackTab, (k) => { if (rackTab === k) return; rackTab = k; show(); enter(rack, { y: 3, ms: 140 }); }), note, rack,
-    h('section', { class: 'panel' }, h('div', { class: 'row between' }, h('h2', {}, 'Your presets'), button('Export presets', exportPresets, { disabled: !presets.length })),
+    h('section', { class: 'panel' }, h('div', { class: 'row between' }, h('h2', {}, 'Your presets'), presets.length > 0 && button('Export presets', exportPresets)),
       presets.length ? h('ul', { class: 'list' }, presets.map((p) => h('li', {}, h('div', { class: 'grow' }, h('strong', {}, p.name), h('small', {}, `${p.effects.length} effect${p.effects.length === 1 ? '' : 's'}`)), button('Rename', async () => { const n = await askName('Rename preset', p.name); if (n) { p.name = n; commit('presets'); } }), iconButton('trash', `Delete ${p.name}`, () => { const i = presets.indexOf(p); presets.splice(i, 1); commit('presets'); undoToast(`Deleted “${p.name}”.`, () => { presets.splice(i, 0, p); commit('presets'); }); }))))
         : h('p', { class: 'dim' }, 'Build a chain on any sound, then choose “Save as preset” to keep it here.')));
   page.restyle = () => live.restyle();
@@ -226,8 +243,23 @@ export function effectsPage() {
 }
 
 // ---------- game mic ----------
+/** The "Will they hear me?" panel. It redraws itself, so the page can change around it. */
+function hearingPanel() {
+  const box = h('section', { class: 'panel hearing' });
+  const show = () => {
+    const { running, steps, verdict } = hearing, look = { good: 'check', bad: 'close', warn: 'warn' };
+    box.replaceChildren(...[h('div', { class: 'row between' }, h('div', { class: 'grow' }, h('h2', {}, 'Will they hear me?'), h('p', { class: steps.length && !running ? '' : 'dim', role: 'status' }, running ? 'Checking. This takes about ten seconds.' : verdict || 'Checks the whole way from your voice and sounds to the microphone games use. Anyone in voice chat with you hears one short beep.')),
+      button(steps.length && !running ? 'Check again' : 'Check now', () => checkHearing(() => shownPanel?.()), { disabled: running })),
+      steps.length > 0 && h('ul', { class: 'checks' }, steps.map((s) => h('li', { class: s.state }, h('span', { class: 'mark' }, s.state === 'busy' ? null : icon(look[s.state])), h('div', { class: 'grow' }, h('strong', {}, s.title), h('small', {}, s.detail)), s.fix && !running && button(s.fix[0], () => { s.fix[1](); s.fix = null; show(); }, { kind: 'small' })))),
+      verdict.startsWith('Yes') && h('p', { class: 'dim' }, 'Soundboard can’t see inside the game. If they still can’t hear you, set the game’s microphone to “Default”, hold your talk key while the sound plays, and turn off noise suppression there.')].filter(Boolean));
+  };
+  shownPanel = show;
+  show();
+  return box;
+}
+let shownPanel = null;
 export function gameMicPage() {
-  const g = gameMic, on = g.state === 'on', busy = g.state === 'starting' || g.state === 'installing', s = store.settings;
+  const g = gameMic, on = g.state === 'on', ready = g.state !== 'unsupported' && g.state !== 'needs-driver', busy = g.state === 'starting' || g.state === 'installing', s = store.settings;
   const clean = (n) => (n ?? '').replace(/ \([0-9a-f]{4}:[0-9a-f]{4}\)$/, '');
   const text = {
     on: 'On. Games and voice chat hear your voice and your sounds.', off: 'Off. Only you hear your sounds.', starting: g.message, installing: g.message, error: g.message,
@@ -237,13 +269,14 @@ export function gameMicPage() {
   const page = h('div', { class: 'page' }, h('div', { class: 'toolbar' }, h('h1', {}, 'Game mic')),
     h('section', { class: `panel power ${on ? 'live' : ''}` }, h('div', { class: 'grow' }, h('h2', { role: 'status' }, text), h('p', { class: 'dim' }, 'While it’s on, Soundboard is your Windows default microphone, so games pick it up with no setup. Your old microphone comes back when you turn it off or quit. If you pick another microphone in Windows meanwhile, Soundboard uses it for your voice and stays the default.')),
       h('input', { type: 'checkbox', role: 'switch', class: 'switch big', 'aria-label': 'Game mic', checked: on || busy, disabled: busy || g.state === 'unsupported', onchange: (e) => (e.target.checked ? turnOn() : turnOff()) })),
-    g.state === 'needs-driver' && h('section', { class: 'panel' }, h('h2', {}, 'Install VB-CABLE'), h('p', {}, 'VB-CABLE is a free virtual microphone made by VB-Audio. Soundboard downloads it from vb-audio.com (1.3 MB), checks its signature and opens the installer. Windows asks for your approval, then you press “Install Driver”. You only do this once.'), g.message && h('p', { class: 'warn' }, g.message),
+    g.state === 'needs-driver' && h('section', { class: 'panel' }, h('h2', {}, 'Install VB-CABLE'), h('p', {}, 'VB-CABLE is a free virtual microphone made by VB-Audio. Soundboard downloads it from ', h('span', { class: 'nowrap' }, 'vb-audio.com'), ' (1.3 MB), checks its signature and opens the installer. Windows asks for your approval, then you press “Install Driver”. You only do this once.'), g.message && h('p', { class: 'warn' }, g.message),
       h('div', { class: 'row' }, button('Download and install', installDriver, { kind: 'primary' }), button('Open the VB-CABLE website', () => desktop.gameMic.openDriverPage()), button('Check again', turnOn))),
     on && h('section', { class: 'panel' }, h('div', { class: 'path' }, h('div', {}, h('small', {}, 'Your voice'), h('strong', {}, s.micMuted ? 'Muted' : clean(engine.micLabel) || 'No microphone found')), h('b', { 'aria-hidden': 'true' }, '+'), h('div', {}, h('small', {}, 'Your sounds'), h('strong', {}, store.profile.name)), h('b', { 'aria-hidden': 'true' }, '→'), h('div', { class: 'out' }, h('small', {}, 'What games hear'), h('strong', {}, clean(g.cable?.inputName)), meter))),
-    g.state !== 'unsupported' && h('section', { class: 'panel' }, h('h2', {}, 'Levels'),
+    ready && hearingPanel(),
+    ready && h('section', { class: 'panel' }, h('h2', {}, 'Levels'),
       h('div', { class: 'field' }, h('div', { class: 'field-label' }, h('span', {}, 'Sounds')), slider({ label: 'Sounds in Game mic', ...VOL }, s.secondVolume, (v) => setSetting('secondVolume', v))), h('div', { class: 'field' }, h('div', { class: 'field-label' }, h('span', {}, 'Your voice')), slider({ label: 'Your voice', min: 0, max: 2, def: 1, unit: '%' }, s.micVolume, (v) => setSetting('micVolume', v))),
       h('div', { class: 'row' }, button('All microphone settings', () => { section = 'Microphone'; go('settings'); }), button('Voice effects', () => { rackTab = 'micFx'; go('effects'); }))),
-    h('section', { class: 'panel' }, h('h2', {}, 'If people can’t hear your sounds'), h('ul', { class: 'tips' }, h('li', {}, 'Leave the game’s microphone on “Default”. Picking a device by name can stop it from following Soundboard.'), h('li', {}, 'Turn on Game mic before you start the game. Some games only look for a microphone when they open.'), h('li', {}, 'Noise suppression in a game or in Discord (Krisp) can delete anything that isn’t speech. Turn it off there, or turn on “Get past strict noise filters” in microphone settings.'), h('li', {}, 'In push-to-talk games, hold your talk key while the sound plays.'))));
+    g.state !== 'needs-driver' && h('section', { class: 'panel' }, h('h2', {}, 'If people can’t hear your sounds'), h('ul', { class: 'tips' }, h('li', {}, 'Leave the game’s microphone on “Default”. Picking a device by name can stop it from following Soundboard.'), h('li', {}, 'Turn on Game mic before you start the game. Some games only look for a microphone when they open.'), h('li', {}, 'Noise suppression in a game or in Discord (Krisp) can delete anything that isn’t speech. Turn it off there, or turn on “Get past strict noise filters” in microphone settings.'), h('li', {}, 'In push-to-talk games, hold your talk key while the sound plays.'))));
   page.tick = () => { if (on) meter.firstChild.style.width = `${Math.min(100, Math.sqrt(engine.peak(engine.secondMeter)) * 100)}%`; };
   return page;
 }

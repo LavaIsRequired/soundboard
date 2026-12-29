@@ -1,5 +1,4 @@
 import { EFFECTS, makeEffect } from '../effects.js';
-import { store } from '../state.js';
 import { formatValue } from '../util.js';
 import { button, h, icon, iconButton, select, slider, toggle } from './components.js';
 import { effectView } from './fxview.js';
@@ -22,7 +21,7 @@ export function rackView(effects, onchange, { start = {}, voice = false, title, 
   const summary = (def, e) => def.params.slice(0, 3).map((q) => (q.options ? q.options.find(([k]) => k === e.params[q.key])[1] : `${q.label} ${formatValue(e.params[q.key], q.unit)}`)).join(', ');
 
   function unit(e, i) {
-    const def = EFFECTS[e.type], shut = isFolded(e, i), view = !shut && store.settings.fxGraphs && effectView(e, voice);
+    const def = EFFECTS[e.type], shut = isFolded(e, i), view = !shut && effectView(e, voice);
     const fold = () => { folded.set(e.id, !shut); redraw(); };
     const el = h('section', { class: `unit ${e.enabled ? '' : 'off'} ${shut ? 'folded' : ''}`, 'aria-label': def.name, 'data-unit': e.id },
       h('header', {}, toggle(`${def.name} on`, e.enabled, (v) => { e.enabled = v; onchange(); el.classList.toggle('off', !v); }),

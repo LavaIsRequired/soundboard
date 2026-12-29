@@ -54,7 +54,9 @@ async function fetchFile(release, open) {
     } catch (e) { fs.rmSync(`${file}.part`, { force: true }); throw e; }
   }
   for (const f of fs.readdirSync(dir())) if (/\.(exe|part)$/.test(f) && path.join(dir(), f) !== file) fs.rmSync(path.join(dir(), f), { force: true });
-  return { version: release.version, file, sha256: release.sha256 };
+  const got = { version: release.version, file, sha256: release.sha256 };
+  remember({ staged: got });
+  return got;
 }
 const wanted = (r) => r && newer(r.version, app.getVersion()) && !(ready && !newer(r.version, ready.version));
 async function look(force) {
@@ -72,15 +74,14 @@ async function look(force) {
   if (!r) throw new Error('The update list isn’t signed by Soundboard, so it was ignored.');
   if (wanted(r)) ready = await fetchFile(r, async () => Readable.fromWeb((await get(r.name, 30 * 60e3)).body));
 }
-/** { current, latest, auto, updated, failed, problem }: `latest` is a version that has arrived and been checked. */
+/** { current, latest, updated, failed, problem }: `latest` is a version that has arrived and been checked. */
 async function check(force = false) {
   if (app.isPackaged || process.env.SOUNDBOARD_FEED) {
     busy ??= look(force).then(() => { problem = ''; }, (e) => { problem = e.name === 'TypeError' || e.name === 'TimeoutError' ? 'Couldn’t reach the update page.' : e.message; if (force) lastWeb = -Infinity; }).finally(() => { busy = null; });
     await busy;
   }
-  return { current: app.getVersion(), latest: ready?.version ?? null, auto: note().auto !== false, kind: KIND, online: !!FEED, lastSeen, problem, updated: process.argv.includes('--updated'), failed: process.argv.includes('--update-failed') };
+  return { current: app.getVersion(), latest: ready?.version ?? null, kind: KIND, online: !!FEED, lastSeen, problem, updated: process.argv.includes('--updated'), failed: process.argv.includes('--update-failed') };
 }
-const setAuto = (on) => { if (typeof on === 'boolean' && (note().auto !== false) !== on) remember({ auto: on }); };
 
 // A running app can't replace itself, so a small helper waits for it to close and does the work.
 // Whatever happens, it reopens Soundboard if asked to: the new version, or the old one if the change failed.
@@ -120,8 +121,19 @@ async function install({ hidden = false } = {}) {
   setTimeout(() => app.quit(), 300); // lets the reply reach the window first
 }
 /** True if an update should go in by itself. One that failed before waits for the button. */
-const pending = () => { const n = note(); return !!ready && !started && n.auto !== false && n.failed !== ready.version; };
+const pending = () => !!ready && !started && note().failed !== ready.version;
 /** Called while closing, with nothing left to do but update. */
 const installOnQuit = () => (pending() ? startHelper(ready, { open: false }).catch(() => {}) : Promise.resolve());
 
-module.exports = { check, install, setAuto, pending, installOnQuit, trusted, newer, get ready() { return ready; } };
+/** At startup: puts in an update that arrived last time but had no chance to, for example because Windows shut down. */
+async function resume({ hidden }) {
+  if (process.argv.includes('--updated') || process.argv.includes('--update-failed') || (!app.isPackaged && !process.env.SOUNDBOARD_FEED)) return false;
+  const s = note().staged;
+  if (!s || !newer(s.version, app.getVersion()) || path.dirname(s.file) !== dir()) return false;
+  ready = s;
+  if (pending()) try { await install({ hidden }); return true; } catch { /* start the version we have */ }
+  ready = null;
+  return false;
+}
+
+module.exports = { resume, check, install, pending, installOnQuit, trusted, newer, get ready() { return ready; } };

@@ -1,7 +1,7 @@
 {
   "name": "soundboard",
   "productName": "Soundboard",
-  "version": "1.4.1",
+  "version": "1.5.0",
   "description": "Soundboard",
   "main": "electron/main.js",
   "private": true,
@@ -9,7 +9,8 @@
     "start": "electron .",
     "web": "node scripts/serve.mjs",
     "icon": "electron scripts/make-icon.cjs",
-    "build": "node scripts/build.mjs"
+    "build": "node scripts/build.mjs",
+    "key": "node scripts/make-key.mjs"
   },
   "devDependencies": {
     "electron": "^45.8.2",
@@ -21,13 +22,15 @@
     "icon": "build/icon.ico",
     "asar": true,
     "asarUnpack": [
-      "electron/audio-devices.ps1"
+      "electron/*.ps1"
     ],
     "files": [
       "electron/**",
       "src/**",
       "build/icon.png",
-      "package.json"
+      "package.json",
+      "!node_modules/koffi/{doc,vendor,lib}",
+      "!node_modules/**/*.{lib,cc,hh,inc,md}"
     ],
     "directories": {
       "output": "out"
@@ -39,6 +42,12 @@
       "target": [
         {
           "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "nsis",
           "arch": [
             "x64"
           ]
@@ -56,10 +65,29 @@
       "enableNodeOptionsEnvironmentVariable": false,
       "enableNodeCliInspectArguments": false,
       "onlyLoadAppFromAsar": true
-    }
+    },
+    "nsis": {
+      "artifactName": "Soundboard-Setup.exe",
+      "oneClick": true,
+      "perMachine": false,
+      "allowElevation": false,
+      "runAfterFinish": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Soundboard",
+      "uninstallDisplayName": "Soundboard",
+      "deleteAppDataOnUninstall": false,
+      "differentialPackage": false,
+      "include": "build/installer.nsh",
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico"
+    },
+    "npmRebuild": false
   },
   "author": "Soundboard",
   "dependencies": {
     "koffi": "3.6.0"
-  }
+  },
+  "updateFeed": "",
+  "updateKey": "MCowBQYDK2VwAyEAdlNe33InL0ab6mRim0CpOaFNBY02x1/KFceGIOQT9zs="
 }

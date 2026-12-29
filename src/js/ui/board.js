@@ -4,11 +4,14 @@ import { gameMic, turnOn } from '../gamemic.js';
 import { COLORS, commit, setSetting, store } from '../state.js';
 import { formatTime } from '../util.js';
 import { askName, button, h, icon, iconButton, menu, pickFiles, select, toast } from './components.js';
+import { recordDialog, speakDialog } from './add.js';
+import { backupLabel, hasSounds, restoreAuto } from '../backup.js';
 import { picture, symbol } from './look.js';
 import { flip, keepFocus, still } from './motion.js';
 
-const AUDIO = 'audio/*,.mp3,.wav,.ogg,.oga,.opus,.flac,.m4a,.aac,.weba';
+const AUDIO = 'audio/*,video/*,.mkv,.mov,.mp3,.wav,.ogg,.oga,.opus,.flac,.m4a,.aac,.weba';
 export const pickSounds = async () => addFiles(await pickFiles(AUDIO, true));
+const addMenu = (e) => menu(e.currentTarget, [['Choose sounds or videos', pickSounds], ['Record a sound', recordDialog], ...(window.desktop ? [['Type something to say', speakDialog]] : [])]);
 
 export function padMenu(pad, at) {
   const others = store.s.profiles.filter((p) => p !== store.profile);
@@ -44,7 +47,7 @@ const lengthOf = (p) => { const cut = Math.max(0.01, (p.trimEnd ?? p.duration) -
 let dragged = null;
 function padView(pad, i) {
   const s = store.settings, arrange = ui.arrange, sel = ui.selecting;
-  const key = pad.hotkey || (s.numberKeys && s.hotkeysEnabled && i < 9 ? String(i + 1) : '');
+  const key = pad.hotkey || (s.hotkeysEnabled && i < 9 ? String(i + 1) : '');
   const main = h('button', {
     type: 'button', class: 'pad-main', 'aria-pressed': sel ? String(sel.has(pad.id)) : null, 'aria-label': sel ? `Select ${pad.name}` : arrange ? `${pad.name}. Use left and right arrow keys to move.` : `Play ${pad.name}`,
     onpointerdown(e) { if (e.button || arrange || sel) return; main.setPointerCapture?.(e.pointerId); trigger(pad, { held: true }); },
@@ -66,8 +69,8 @@ function padView(pad, i) {
       document.querySelector(`[data-pad="${pad.id}"] .pad-main`)?.focus();
     },
   },
-  h('span', { class: 'pad-head' }, !pad.image && symbol(pad.icon), h('span', { class: 'pad-name' }, pad.name)), s.showWaveforms && s.padShape !== 'compact' && wave(pad.peaks),
-  h('span', { class: 'pad-foot' }, s.showHotkeys && key && h('kbd', { class: pad.hotkey ? '' : 'auto' }, key), pad.loop && h('span', {}, 'Loop'), s.showFx && pad.effects.some((e) => e.enabled) && h('span', {}, 'FX'), s.showDuration && h('span', { class: 'time', 'data-length': formatTime(lengthOf(pad)) }, formatTime(lengthOf(pad)))));
+  h('span', { class: 'pad-head' }, !pad.image && symbol(pad.icon), h('span', { class: 'pad-name' }, pad.name)), s.waveStyle !== 'none' && s.padShape !== 'compact' && wave(pad.peaks),
+  h('span', { class: 'pad-foot' }, key && h('kbd', { class: pad.hotkey ? '' : 'auto' }, key), pad.loop && h('span', {}, 'Loop'), pad.effects.some((e) => e.enabled) && h('span', {}, 'FX'), h('span', { class: 'time', 'data-length': formatTime(lengthOf(pad)) }, formatTime(lengthOf(pad)))));
   return h('div', {
     class: `pad ${ui.editing === pad.id ? 'editing' : ''} ${sel?.has(pad.id) ? 'picked' : ''} ${pad.image ? 'pictured' : ''}`, 'data-pad': pad.id, style: { '--c': pad.color }, draggable: arrange ? 'true' : null,
     oncontextmenu(e) { e.preventDefault(); if (!sel) padMenu(pad, { x: e.clientX, y: e.clientY }); },
@@ -101,9 +104,15 @@ function selectionBar() {
     button('Delete', () => { deletePads(pads); setSel(new Set()); }, { kind: 'small danger', ...off }), button('Done', () => setSel(null), { kind: 'small primary' }));
 }
 
+/** When every board is empty but a backup exists, something probably went wrong. Offers a way back. */
+function rescue() {
+  const box = h('span', { class: 'rescue' });
+  if (window.desktop && !hasSounds()) desktop.backup.list().then(([b]) => { if (b) box.append(button(`Restore ${backupLabel(b)}`, () => restoreAuto(b.name).then(() => location.reload(), () => toast('That backup could not be restored.', { bad: true })))); }).catch(() => {});
+  return box;
+}
 export function boardPage() {
   const grid = h('div', { class: 'grid' }), filters = h('div', { class: 'chips filters' });
-  const search = h('input', { type: 'search', placeholder: 'Search sounds', 'aria-label': 'Search sounds', title: 'Ctrl+F', value: ui.search, oninput: (e) => { ui.search = e.target.value; draw(); }, onkeydown: (e) => { if (e.key === 'Enter') { const p = visiblePads()[0]; if (p && ui.search) trigger(p); } else if (e.key === 'Escape' && ui.search) { e.preventDefault(); ui.search = search.value = ''; draw(); } } });
+  const search = h('input', { type: 'search', placeholder: 'Search', 'aria-label': 'Search sounds', title: 'Ctrl+F', value: ui.search, oninput: (e) => { ui.search = e.target.value; draw(); }, onkeydown: (e) => { if (e.key === 'Enter') { const p = visiblePads()[0]; if (p && ui.search) trigger(p); } else if (e.key === 'Escape' && ui.search) { e.preventDefault(); ui.search = search.value = ''; draw(); } } });
   const arrange = button('Arrange', () => { ui.arrange = !ui.arrange; ui.selecting = null; if (ui.arrange && store.settings.sort !== 'manual') setSetting('sort', 'manual'); draw(); }, { kind: 'tool', ico: 'move', 'aria-label': 'Arrange', title: 'Drag sounds into a new order' });
   const choose = button('Select', () => { ui.selecting = ui.selecting ? null : new Set(); ui.arrange = false; commit('selection'); }, { kind: 'tool', ico: 'select', 'aria-label': 'Select', title: 'Change several sounds at once' });
   const title = h('h1');
@@ -112,14 +121,14 @@ export function boardPage() {
   let shownSort = null;
   const banner = h('div');
   const root = h('div', { class: 'page board' },
-    h('div', { class: 'toolbar' }, title, h('div', { class: 'search' }, icon('search'), search), sortBox, arrange, choose, button('Add sounds', pickSounds, { kind: 'primary', ico: 'plus' })), banner, filters, grid);
+    h('div', { class: 'toolbar' }, title, h('div', { class: 'search' }, icon('search'), search), sortBox, arrange, choose, button('Add sounds', addMenu, { kind: 'primary', ico: 'plus', 'aria-haspopup': 'menu' })), banner, filters, grid);
   const draw = () => keepFocus(root, () => flip(grid, 'data-pad', render));
   /** Finds the column count that gives the biggest pads without scrolling, and the widest rows among equals. */
   function fit() {
     const s = store.settings, gap = 10, main = root.parentElement, n = store.profile.pads.length, css = grid.style;
     const ratio = { compact: 0.46, tall: 0.95 }[s.padShape] ?? 0.68;
     let best = null;
-    if (s.padFit && main && n) {
+    if (main && n) {
       const wide = grid.clientWidth, high = main.clientHeight - (grid.offsetTop - main.offsetTop) - 32, most = s.padSize * 1.9;
       for (let cols = 1; cols <= n && (wide - (cols - 1) * gap) / cols >= Math.min(s.padSize, wide); cols++) {
         const w = Math.min(most, (wide - (cols - 1) * gap) / cols), rows = Math.ceil(n / cols), room = (high - (rows - 1) * gap) / rows;
@@ -145,7 +154,7 @@ export function boardPage() {
     const list = visiblePads();
     if (list.length) grid.replaceChildren(...list.map(padView));
     else if (all.length) grid.replaceChildren(h('div', { class: 'empty' }, h('h2', {}, 'No sounds match'), h('p', {}, 'Try another word, or clear the filter.'), button('Show all sounds', () => { ui.search = search.value = ''; ui.group = ''; draw(); })));
-    else grid.replaceChildren(h('div', { class: 'empty' }, h('h2', {}, 'This board is empty'), h('p', {}, 'Drop audio files anywhere in this window, or choose them. MP3, WAV, OGG, FLAC and M4A all work.'), h('div', { class: 'row' }, button('Choose files', pickSounds, { kind: 'primary', ico: 'plus' }), button('Load starter sounds', addStarters))));
+    else grid.replaceChildren(h('div', { class: 'empty' }, h('h2', {}, 'This board is empty'), h('p', {}, 'Drop audio files anywhere in this window, or choose them. Most audio files work, and so do videos.'), h('div', { class: 'row' }, button('Choose files', pickSounds, { kind: 'primary', ico: 'plus' }), button('Record', recordDialog, { ico: 'mic' }), button('Load starter sounds', addStarters), rescue())));
     fit();
     markPlaying();
   }
@@ -182,7 +191,7 @@ export function markPlaying() {
   }
 }
 export function tickPads() {
-  const now = new Map(), glow = store.settings.padGlow && !still();
+  const now = new Map(), glow = !still();
   for (const v of engine.voices) now.set(v.pad.id, { v, level: Math.max(now.get(v.pad.id)?.level ?? 0, glow ? engine.peak(v.meter) : 0) });
   const next = new Map();
   for (const [id, { v, level }] of now) {

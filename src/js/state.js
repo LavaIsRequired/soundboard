@@ -1,6 +1,6 @@
 import { normalizeEffects } from './effects.js';
 import { clamp, clone, debounce, uid } from './util.js';
-import { computePeaks, encodeWav, engine, findSilence } from './engine.js';
+import { compact, computePeaks, encodeSmall, engine, findSilence } from './engine.js';
 
 export const COLORS = ['#ff8f6b', '#f7b955', '#c9d65b', '#6fd08c', '#4fc9c0', '#5fb0f5', '#9a94f7', '#e58ad6'];
 
@@ -8,28 +8,25 @@ export const DEFAULTS = {
   // output
   monitorDevice: '', monitorEnabled: true, monitorVolume: 1, masterVolume: 0.85, muted: false,
   secondEnabled: false, secondDevice: '', secondVolume: 1,
-  limiter: true, limiterCeiling: -1, latency: 'interactive',
+  latency: 'interactive',
   // microphone
   micEnabled: false, micMuted: false, micDevice: '', micVolume: 1, micNoise: true, micEcho: false, micAgc: false,
   voiceShape: false, duckEnabled: false, duckAmount: 12, duckThreshold: -35,
   // playback
-  soloMode: false, maxVoices: 24, stopFade: 0.08, retriggerGuard: 0, fxTails: true, stopOnSwitch: true,
-  // new sounds
-  defaultMode: 'restart', defaultVolume: 1, autoNormalize: true, autoTrim: true, silenceDb: -50, autoColor: true,
+  defaultMode: 'restart', soloMode: false, stopFade: 0.08,
   // hotkeys
-  hotkeysEnabled: true, globalHotkeys: true, globalPlainKeys: false, numberKeys: true,
+  hotkeysEnabled: true, globalPlainKeys: false, hotkeyMode: 'share',
   hkStop: 'Ctrl+Shift+Backspace', hkMute: '', hkMic: '', hkRandom: '', hkNext: 'Ctrl+Shift+PageDown', hkPrev: 'Ctrl+Shift+PageUp',
   // appearance
   theme: 'petrol', accent: '#ffb05c', padSize: 168, padStyle: 'tint', corners: 8, uiScale: 1,
-  showWaveforms: true, showHotkeys: true, showDuration: true, showFx: true, sort: 'manual',
-  waveStyle: 'bars', padFit: true, padGlow: true, fxGraphs: true, padShape: 'standard', padText: 15, font: 'din',
+  sort: 'manual', waveStyle: 'bars', padShape: 'standard', padText: 15, font: 'din',
   // comfort
-  motion: 'normal', tips: true, toastTime: '5',
+  motion: 'normal', toastTime: '5',
   // racks
   masterFx: [], micFx: [],
 };
-const CHOICES = { latency: ['interactive', 'balanced', 'playback'], defaultMode: ['restart', 'overlap', 'toggle', 'hold'], theme: ['petrol', 'graphite', 'midnight', 'plum', 'putty', 'contrast', 'system'], waveStyle: ['bars', 'filled', 'line'], padShape: ['compact', 'standard', 'tall'], font: ['din', 'plain', 'wide'], motion: ['normal', 'quick', 'relaxed', 'off'], toastTime: ['3', '5', '10', '0'], padStyle: ['tint', 'solid', 'outline'], sort: ['manual', 'name', 'length'] };
-const RANGES = { monitorVolume: [0, 1.5], masterVolume: [0, 1.5], secondVolume: [0, 1.5], micVolume: [0, 2], limiterCeiling: [-12, 0], duckAmount: [3, 40], duckThreshold: [-60, -10], maxVoices: [1, 64], stopFade: [0, 3], retriggerGuard: [0, 1000], defaultVolume: [0, 1.5], silenceDb: [-80, -20], padSize: [120, 280], corners: [0, 24], padText: [12, 24], uiScale: [0.8, 1.4] };
+const CHOICES = { hotkeyMode: ['share', 'own'], latency: ['interactive', 'balanced', 'playback'], defaultMode: ['restart', 'overlap', 'toggle', 'hold'], theme: ['petrol', 'graphite', 'midnight', 'plum', 'putty', 'contrast', 'system'], waveStyle: ['bars', 'filled', 'line', 'none'], padShape: ['compact', 'standard', 'tall'], font: ['din', 'plain', 'wide'], motion: ['normal', 'quick', 'relaxed', 'off'], toastTime: ['3', '5', '10', '0'], padStyle: ['tint', 'solid', 'outline'], sort: ['manual', 'name', 'length'] };
+const RANGES = { monitorVolume: [0, 1.5], masterVolume: [0, 1.5], secondVolume: [0, 1.5], micVolume: [0, 2], duckAmount: [3, 40], duckThreshold: [-60, -10], stopFade: [0, 3], padSize: [120, 280], corners: [0, 24], padText: [12, 24], uiScale: [0.8, 1.4] };
 
 const num = (v, lo, hi, d) => (Number.isFinite(v) ? clamp(v, lo, hi) : d);
 const str = (v, d = '', max = 80) => (typeof v === 'string' ? v.slice(0, max) : d);
@@ -47,6 +44,7 @@ export function normalizeSettings(raw = {}) {
     else out[key] = typeof v === typeof def ? (typeof v === 'string' ? v.slice(0, 200) : v) : def;
   }
   if (raw?.reduceMotion === true && raw.motion === undefined) out.motion = 'off'; // from version 1.0
+  if (raw?.showWaveforms === false) out.waveStyle = 'none'; // a switch of its own until version 1.5
   return out;
 }
 export function normalizePad(r = {}) {
@@ -71,7 +69,7 @@ function normalizeState(r = {}) {
     version: 1, profiles, configs, presets: (Array.isArray(r.presets) ? r.presets : []).map(normalizePreset),
     activeProfile: profiles.some((x) => x.id === r.activeProfile) ? r.activeProfile : profiles[0].id,
     activeConfig: configs.some((x) => x.id === r.activeConfig) ? r.activeConfig : configs[0].id,
-    app: { gameMic: !!r.app?.gameMic, gameMicHidden: !!r.app?.gameMicHidden, ignoredVersion: str(r.app?.ignoredVersion, '', 20), alwaysOnTop: !!r.app?.alwaysOnTop, closeToTray: !!r.app?.closeToTray, launchAtLogin: !!r.app?.launchAtLogin, editorWidth: Math.round(num(r.app?.editorWidth, 340, 900, 440)) },
+    app: { gameMic: !!r.app?.gameMic, gameMicHidden: !!r.app?.gameMicHidden, ignoredVersion: str(r.app?.ignoredVersion, '', 20), alwaysOnTop: !!r.app?.alwaysOnTop, closeToTray: !!r.app?.closeToTray, launchAtLogin: !!r.app?.launchAtLogin, backedUp: str(r.app?.backedUp, '', 64), voice: str(r.app?.voice, '', 200), editorWidth: Math.round(num(r.app?.editorWidth, 340, 900, 440)) },
   };
 }
 
@@ -147,22 +145,35 @@ export async function warmUp() {
   for (const id of wanted) await getBuffer(id).catch(() => {});
 }
 
+/** Length of a video without loading all of it. */
+const videoLength = (blob) => new Promise((ok) => {
+  const v = document.createElement('video'), url = URL.createObjectURL(blob), done = (n) => { clearTimeout(t); URL.revokeObjectURL(url); v.removeAttribute('src'); ok(n); }, t = setTimeout(() => done(0), 8000);
+  v.preload = 'metadata'; v.onloadedmetadata = () => done(v.duration); v.onerror = () => done(0); v.src = url;
+});
+export class TooLong extends Error {}
+/** Takes the sound out of a video, so the pictures aren't stored. */
+async function soundOf(blob) {
+  if (await videoLength(blob) > 1200 || blob.size > 1.5e9) throw new TooLong();
+  return encodeSmall(await compact(await engine.ctx.decodeAudioData(await blob.arrayBuffer())));
+}
+
 /** Stores an audio file and returns the parts of a pad that depend on it. */
 async function ingest(blob, name) {
-  const s = store.settings, buffer = await engine.ctx.decodeAudioData(await blob.arrayBuffer());
+  if (blob.type.startsWith('video/')) blob = await soundOf(blob);
+  const buffer = await engine.ctx.decodeAudioData(await blob.arrayBuffer());
   const fileId = uid();
   await files.put({ id: fileId, name, type: blob.type, blob });
   buffers.set(fileId, Promise.resolve(buffer));
-  const [trimStart, trimEnd] = s.autoTrim ? findSilence(buffer, s.silenceDb) : [0, null];
+  const [trimStart, trimEnd] = findSilence(buffer, -50);
   const peaks = computePeaks(buffer, 48), top = Math.max(0.01, ...peaks);
   return { fileId, duration: buffer.duration, peaks: peaks.map((x) => Math.round((x / top) * 100) / 100), trimStart, trimEnd };
 }
 /** Swaps a pad's audio and keeps its effects, hotkey and other settings. */
 export async function replaceAudio(pad, file) { Object.assign(pad, await ingest(file, file.name)); }
 export async function addSound(blob, name, overrides = {}) {
-  const s = store.settings, audio = await ingest(blob, name), pads = store.profile.pads;
-  const pad = normalizePad({ ...audio, name, color: COLORS[s.autoColor ? pads.length % COLORS.length : 0], volume: s.defaultVolume, mode: s.defaultMode, normalize: s.autoNormalize, ...overrides });
+  const audio = await ingest(blob, name), pads = store.profile.pads;
+  const pad = normalizePad({ ...audio, name, color: COLORS[pads.length % COLORS.length], mode: store.settings.defaultMode, normalize: true, ...overrides });
   pads.push(pad);
   return pad;
 }
-export const addBuffer = (buffer, name, overrides) => addSound(encodeWav(buffer), name, overrides);
+export const addBuffer = async (buffer, name, overrides) => addSound(await encodeSmall(await compact(buffer)), name, overrides);

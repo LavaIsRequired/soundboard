@@ -5,6 +5,7 @@ import { button, float, h, icon, pickFiles, toast } from './components.js';
 
 const ROUND = 'M4 12a8 8 0 1 0 16 0 8 8 0 1 0-16 0';
 export const SYMBOLS = {
+  mic: ['Microphone', 'M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zM5 11a7 7 0 0 0 14 0M12 18v3'],
   note: ['Note', 'M9 18V5l11-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM20 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z'],
   horn: ['Megaphone', 'M4 10v4h3l9 5V5l-9 5zM19.5 9.500a4 4 0 0 1 0 5M8 14.500l1 5h3l-.8-3.6'],
   drum: ['Drum', 'M4 9a8 3 0 1 0 16 0 8 3 0 1 0-16 0M4 9v8c0 1.7 3.6 3 8 3s8-1.3 8-3V9M4 2.500l6.5 5M20 2.500l-6.5 5'],
@@ -83,7 +84,7 @@ export function lookPicker(pad, onchange) {
         if (!file) return;
         try { set({ image: await storePicture(file) }); } catch { toast(`Couldn’t read ${file.name}. Use PNG, JPG, WebP or GIF.`, { bad: true }); }
       }, { kind: 'small', ico: 'image' }), button('None', () => pick({}), { kind: 'small' })));
-    const close = float(b, panel, { center: true });
+    const close = float(b, panel);
     (cells.find((c) => c.getAttribute('aria-pressed') === 'true') ?? cells[0]).focus({ preventScroll: true });
   }
   show();

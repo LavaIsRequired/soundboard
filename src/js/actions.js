@@ -1,7 +1,7 @@
 // Things the user can do, shared by the board, editor, hotkeys and tray.
 import { engine, encodeWav, renderPad } from './engine.js';
 import { fromEvent, isGlobalSafe, toAccelerator } from './hotkeys.js';
-import { addBuffer, addSound, commit, getBuffer, on, replaceAudio, setSetting, store, warmUp } from './state.js';
+import { addBuffer, addSound, commit, getBuffer, on, replaceAudio, setSetting, store, TooLong, warmUp } from './state.js';
 import { starterBuffers } from './starter.js';
 import { clone, count, download, safeFileName, uid } from './util.js';
 import { asOne, redo, undo } from './history.js';
@@ -24,19 +24,21 @@ export async function trigger(pad, { held = false, ...opts } = {}) {
 }
 export function release(pad) { released.add(pad.id); if (pad.mode === 'hold') engine.stopPad(pad.id); }
 
+const READS = 'Use MP3, WAV, OGG, FLAC or M4A, or a video that has sound (MP4, MOV, WebM or MKV).';
 export async function addFiles(list) {
   let added = 0;
-  const failed = [], total = list.length;
-  const busy = total > 2 && toast(`Adding ${total} sounds…`, { sticky: true });
+  const failed = [], long = [], total = list.length, video = [...list].some((f) => f.type.startsWith('video/'));
+  const busy = (total > 2 || video) && toast(total > 1 ? `Adding ${total} sounds…` : 'Taking the sound out of the video…', { sticky: true });
   await asOne(async () => {
     for (const f of [...list]) {
-      if (busy) busy.update(`Adding ${added + failed.length + 1} of ${total}…`);
-      try { await addSound(f, f.name.replace(/\.[^.]+$/, '')); added++; commit('board'); } catch { failed.push(f.name); }
+      if (busy && total > 1) busy.update(`Adding ${added + failed.length + long.length + 1} of ${total}…`);
+      try { await addSound(f, f.name.replace(/\.[^.]+$/, '')); added++; commit('board'); } catch (e) { (e instanceof TooLong ? long : failed).push(f.name); }
     }
   });
   if (busy) busy.close();
   if (added) toast(`Added ${count(added, 'sound')}.`);
-  if (failed.length) toast(`Couldn’t read ${failed.join(', ')}. Use MP3, WAV, OGG, FLAC or M4A.`, { bad: true });
+  if (failed.length) toast(`Couldn’t read ${failed.join(', ')}. ${READS}`, { bad: true });
+  if (long.length) toast(`${long.join(', ')} is longer than 20 minutes. Cut out the part you want first.`, { bad: true });
 }
 export async function addStarters() {
   await asOne(async () => { for (const { name, icon, buffer } of starterBuffers(engine.ctx)) await addBuffer(buffer, name, { icon }); });
@@ -50,7 +52,7 @@ export function duplicatePad(pad) {
   return copy;
 }
 export async function swapAudio(pad, file) {
-  try { await replaceAudio(pad, file); } catch { return toast(`Couldn’t read ${file.name}. Use MP3, WAV, OGG, FLAC or M4A.`, { bad: true }); }
+  try { await replaceAudio(pad, file); } catch (e) { return toast(e instanceof TooLong ? `${file.name} is longer than 20 minutes. Cut out the part you want first.` : `Couldn’t read ${file.name}. ${READS}`, { bad: true }); }
   engine.stopPad(pad.id);
   commit('board', 'editor');
   undoToast(`“${pad.name}” now uses ${file.name}.`);
@@ -110,7 +112,7 @@ export async function bakePad(pad) {
 
 export function switchProfile(id) {
   if (id !== store.s.activeProfile) {
-    if (store.settings.stopOnSwitch) engine.stopAll(store.settings.stopFade);
+    engine.stopAll(store.settings.stopFade);
     store.s.activeProfile = id;
     if (store.s.configs.some((c) => c.id === store.profile.configId)) store.s.activeConfig = store.profile.configId;
     Object.assign(ui, { search: '', group: '', editing: null, selecting: null });
@@ -135,7 +137,7 @@ export function visiblePads() {
 // ---------- hotkeys ----------
 const COMMANDS = { hkStop: () => engine.stopAll(), hkMute: () => setSetting('muted', !store.settings.muted), hkMic: () => setSetting('micMuted', !store.settings.micMuted), hkRandom: playRandom, hkNext: () => cycleProfile(1), hkPrev: () => cycleProfile(-1) };
 const COMMAND_NAMES = { hkStop: 'Stop all', hkMute: 'Mute sounds', hkMic: 'Mute microphone', hkRandom: 'Play a random sound', hkNext: 'Next profile', hkPrev: 'Previous profile' };
-let globals = new Map();
+let globals = new Map(); // what the desktop app reports -> hotkey
 
 /** Gives a hotkey to one owner, taking it from whoever had it. */
 export function claimHotkey(hk, ownerPad, ownerCommand) {
@@ -143,29 +145,36 @@ export function claimHotkey(hk, ownerPad, ownerCommand) {
   for (const p of store.profile.pads) if (p !== ownerPad && p.hotkey === hk) { p.hotkey = ''; toast(`${hk} moved here from “${p.name}”.`); }
   for (const c of Object.keys(COMMANDS)) if (c !== ownerCommand && store.settings[c] === hk) { store.settings[c] = ''; toast(`${hk} moved here from “${COMMAND_NAMES[c]}”.`); }
 }
-function fire(hk, opts) {
+function fire(hk, { numbers, ...opts }) {
   const s = store.settings;
   const cmd = Object.keys(COMMANDS).find((c) => s[c] === hk);
   if (cmd) { COMMANDS[cmd](); return true; }
   let pad = store.profile.pads.find((p) => p.hotkey === hk);
-  if (!pad && opts && s.numberKeys && ui.page === 'board' && /^[1-9]$/.test(hk)) pad = visiblePads()[hk - 1];
+  if (!pad && numbers && ui.page === 'board' && /^[1-9]$/.test(hk)) pad = visiblePads()[hk - 1];
   if (!pad) return false;
   trigger(pad, opts);
   return pad;
 }
 const isTaken = (hk) => Object.keys(COMMANDS).some((c) => store.settings[c] === hk) || store.profile.pads.some((p) => p.hotkey === hk);
-let last = '';
+let last = '', warned = false;
 export async function syncGlobalHotkeys() {
   if (!window.desktop) return;
-  const s = store.settings, map = new Map();
-  if (s.hotkeysEnabled && s.globalHotkeys) for (const hk of [...Object.keys(COMMANDS).map((c) => s[c]), ...store.profile.pads.map((p) => p.hotkey)]) {
-    const acc = hk && (isGlobalSafe(hk) || s.globalPlainKeys) && toAccelerator(hk);
+  const s = store.settings, map = new Map(), mode = s.hotkeyMode;
+  if (s.hotkeysEnabled) for (const hk of [...Object.keys(COMMANDS).map((c) => s[c]), ...store.profile.pads.map((p) => p.hotkey)]) {
+    const acc = hk && (isGlobalSafe(hk) || s.globalPlainKeys) && (mode === 'share' ? hk : toAccelerator(hk));
     if (acc) map.set(acc, hk);
   }
-  const sig = [...map.keys()].join();
+  const sig = [mode, ...map.keys()].join();
   if (sig === last) return;
   last = sig;
-  const ok = new Set(await desktop.setHotkeys([...map.keys()]));
+  globals = map;
+  const r = await desktop.setHotkeys([...map.keys()], mode);
+  if (sig !== last) return; // changed again meanwhile
+  if (mode === 'share') {
+    if (!r.shared && map.size && !warned) { warned = true; toast('Hotkeys couldn’t start in other apps. In Settings, Hotkeys, choose “Reserve the keys”.', { bad: true }); }
+    return;
+  }
+  const ok = new Set(r.taken);
   globals = new Map([...map].filter(([a]) => ok.has(a)));
   const lost = [...map].filter(([a]) => !ok.has(a)).map(([, hk]) => hk);
   if (lost.length) toast(`Another app is using ${lost.join(', ')}, so ${lost.length > 1 ? 'they only work' : 'it only works'} while Soundboard is in front.`, { bad: true });
@@ -179,14 +188,22 @@ export function initHotkeys() {
     const undoes = { 'Ctrl+Z': stepBack, 'Ctrl+Y': stepForward, 'Ctrl+Shift+Z': stepForward }[hk];
     if (undoes && !(enabled && isTaken(hk))) { if (undoes()) e.preventDefault(); return; }
     if (!enabled || e.target.closest?.('[role=combobox]')) return;
-    if (!hk || [...globals.values()].includes(hk)) return;
+    if (!hk || (store.settings.hotkeyMode === 'own' && [...globals.values()].includes(hk))) return; // reserved keys arrive from the desktop app
     if (e.repeat) { if (down.has(e.code)) e.preventDefault(); return; }
-    const hit = fire(hk, { held: true });
+    const hit = fire(hk, { held: true, numbers: true });
     if (hit) { e.preventDefault(); if (hit !== true) down.set(e.code, hit); }
   });
   addEventListener('keyup', (e) => { const p = down.get(e.code); if (p) { down.delete(e.code); release(p); } });
   addEventListener('blur', () => { down.forEach(release); down.clear(); });
-  window.desktop?.onHotkey((acc) => { if (acc === '@stop') engine.stopAll(); else if (globals.has(acc)) fire(globals.get(acc)); });
+  const away = new Map(); // pads held down from another app
+  window.desktop?.onHotkey((name, isDown) => {
+    if (name === '@stop') return engine.stopAll();
+    if (!isDown) { const p = away.get(name); away.delete(name); if (p) release(p); return; }
+    if (!globals.has(name)) return;
+    // Reserved keys report only the press, so a "hold" sound starts and stops with separate presses.
+    const shared = store.settings.hotkeyMode === 'share', hit = fire(globals.get(name), shared ? { held: true } : {});
+    if (shared && hit && hit !== true) away.set(name, hit);
+  });
   for (const t of ['settings', 'board', 'profiles', 'hotkeys']) on(t, syncGlobalHotkeys);
   syncGlobalHotkeys();
 }

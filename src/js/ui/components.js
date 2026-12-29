@@ -23,6 +23,7 @@ const ICONS = {
   library: 'M4 5h16v5H4zM4 14h16v5H4zM8 7.5h.01M8 16.5h.01', settings: 'M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM12 2v4M12 18v4M4.9 4.9l2.9 2.9M16.2 16.2l2.9 2.9M2 12h4M18 12h4M4.9 19.1l2.9-2.9M16.2 7.8l2.9-2.9',
   plus: 'M12 5v14M5 12h14', close: 'M6 6l12 12M18 6L6 18', more: 'M5 12h.01M12 12h.01M19 12h.01', play: 'M7 4l13 8-13 8z', stop: 'M6 6h12v12H6z', up: 'M6 15l6-6 6 6', down: 'M6 9l6 6 6-6',
   volume: 'M4 9v6h4l5 4V5L8 9zM16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11', muted: 'M4 9v6h4l5 4V5L8 9zM17 9l5 6M22 9l-5 6', search: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM16 16l5 5', check: 'M5 12.5l4.5 4.5L19 7.5', select: 'M4 12a8 8 0 1 0 16 0 8 8 0 1 0-16 0M8.5 12l2.5 2.5 4.5-5', drop: 'M12 4s6 6.4 6 10.5a6 6 0 0 1-12 0C6 10.4 12 4 12 4z',
+  speech: 'M4 5h16v11H11l-4 4v-4H4zM8 9h8M8 12h5', warn: 'M12 4l9 16H3zM12 10v4M12 17h.01',
   undo: 'M9 5L4 10l5 5M4 10h10a6 6 0 0 1 0 12h-3', redo: 'M15 5l5 5-5 5M20 10H10a6 6 0 0 0 0 12h3', earlier: 'M12 20V5M6 11l6-6 6 6', later: 'M12 4v15M6 13l6 6 6-6',
   minus: 'M5 12h14', fit: 'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5', image: 'M4 5h16v14H4zM8 10h.01M4 17l5-4 3 2 4-4 4 4', trash: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13', move: 'M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3',
 };
@@ -78,7 +79,9 @@ export function float(at, el, { match = false, center = false, onclose } = {}) {
   const r = at instanceof Element ? at.getBoundingClientRect() : { left: at.x, right: at.x, top: at.y, bottom: at.y, width: 0 };
   if (match) el.style.minWidth = `${r.width / z}px`;
   const b = el.getBoundingClientRect(), above = r.bottom + b.height + 10 > innerHeight && r.top > innerHeight - r.bottom;
-  const left = clamp(center ? r.left + (r.width - b.width) / 2 : r.left, 8, Math.max(8, innerWidth - b.width - 8));
+  // Panels wider than a button on the right half of the window line up with its right edge.
+  const end = at instanceof Element && b.width > r.width && (r.left + r.right) / 2 > innerWidth / 2;
+  const left = clamp(center ? r.left + (r.width - b.width) / 2 : end ? r.right - b.width : r.left, 8, Math.max(8, innerWidth - b.width - 8));
   el.style.left = `${left / z}px`;
   el.style.top = `${clamp(above ? r.top - b.height - 5 : r.bottom + 5, 8, Math.max(8, innerHeight - b.height - 8)) / z}px`;
   el.style.transformOrigin = above ? 'bottom' : 'top';
@@ -251,8 +254,8 @@ export function slider(q, value, oninput) {
 export function hotkeyInput(label, value, onchange) {
   const text = () => value || 'Set hotkey';
   const b = h('button', { type: 'button', class: `hotkey ${value ? 'set' : ''}`, 'aria-label': `${label}: ${text()}` }, text());
-  const clear = h('button', { type: 'button', class: 'link', 'aria-label': `Clear ${label}`, onclick: () => finish('') }, 'Clear');
-  const showClear = () => { clear.style.visibility = value ? '' : 'hidden'; }; // keeps its space, so the fields line up
+  const clear = iconButton('close', `Clear ${label}`, () => { finish(''); b.focus(); }, { class: 'icon-btn hotkey-clear' });
+  const showClear = () => { clear.hidden = !value; };
   showClear();
   const finish = (nv) => {
     delete b.dataset.capturing;
@@ -294,7 +297,8 @@ export function menu(at, items) {
   all[0].focus({ preventScroll: true });
 }
 
-function dialog(title, body, ok, danger, cancel = 'Cancel') {
+/** `ready` receives the main button once the dialog is on screen. */
+export function dialog(title, body, ok, danger, cancel = 'Cancel', ready) {
   return new Promise((resolve) => {
     let answer = false;
     const finish = (v) => { if (d.inert) return; answer = v; d.inert = true; d.classList.add('closing'); leave(d, { y: 4 }).then(() => { if (back?.isConnected) back.focus({ preventScroll: true }); resolve(answer); }); };
@@ -306,6 +310,7 @@ function dialog(title, body, ok, danger, cancel = 'Cancel') {
     const back = document.activeElement;
     document.body.append(d);
     d.showModal();
+    ready?.(d.querySelector('form > .end').lastChild);
     enter(d, { y: 6 });
   });
 }
@@ -353,8 +358,6 @@ export function swatches(colors, value, onchange) {
 }
 
 // ---------- tooltips ----------
-let tipsOn = true;
-export const setTips = (v) => { tipsOn = v; };
 /** Replaces the browser's own tooltips with themed ones, for pointer and keyboard. */
 export function initTips() {
   let tip = null, timer = 0, owner = null;
@@ -366,7 +369,6 @@ export function initTips() {
     if (!el) return;
     if (el.title) { el.dataset.tip = el.title; if (el.getAttribute('aria-label') && el.getAttribute('aria-label') !== el.title) el.setAttribute('aria-description', el.title); else if (!el.getAttribute('aria-label') && !el.textContent.trim()) el.setAttribute('aria-label', el.title); el.removeAttribute('title'); }
     owner = el;
-    if (!tipsOn) return;
     timer = setTimeout(() => {
       if (!el.isConnected || openPanel) return;
       tip = h('div', { class: 'tip', 'aria-hidden': 'true' }, el.dataset.tip);
