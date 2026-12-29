@@ -1,44 +1,68 @@
+<div align="center">
+
+<img src="build/icon.png" width="96" alt="">
+
 # Soundboard
 
-There are two versions with the same features, and they share the same sounds and settings:
+A free, open-source soundboard for Windows, made entirely out of spite of "freemium" ones.
 
-- `Soundboard-Setup.exe` installs it for you (no administrator needed), adds shortcuts and opens fastest.
-- `Soundboard.exe` runs by itself with nothing to install.
+[![Checks](https://github.com/LavaIsRequired/soundboard/actions/workflows/checks.yml/badge.svg)](https://github.com/LavaIsRequired/soundboard/actions/workflows/checks.yml)
+[![Latest release](https://img.shields.io/github/v/release/LavaIsRequired/soundboard)](https://github.com/LavaIsRequired/soundboard/releases/latest)
+[![License: GPL v3](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
+
+**[Download](https://github.com/LavaIsRequired/soundboard/releases/latest)** · [What’s new](CHANGELOG.md) · [Report a problem](https://github.com/LavaIsRequired/soundboard/issues/new/choose) · [Contribute](CONTRIBUTING.md)
+
+</div>
+
+![The board, with eight sounds](docs/images/board.png)
+
+No account, no ads, no paid tier and nothing locked.
+
+## What it does
+
+- **Plays through your microphone.** Turn on Game mic and leave your game’s input on Default. It uses a virtual microphone, and can install one for you if you have none.
+- **Edits every sound.** Trim, fade, reverse, change speed, and stack 19 effects such as bass boost, echo, pitch shift, robot and warp, with graphs that show what each one does.
+- **Changes your voice** live, from a deep voice to a walkie-talkie.
+- **Builds new sounds in the Studio.** Layer, cut and crossfade clips on several tracks, draw volume curves, snap to a beat, record, and save the result as a pad.
+- **Takes sound from anywhere.** Audio files, videos, your microphone, or typed text read aloud.
+- **Stays out of the way.** Hotkeys work inside games, and profiles and configs switch everything at once.
+- **Looks after your work.** Undo, automatic backups, and signed updates that install themselves.
+- **Fits you.** Six themes including high contrast, full keyboard use, adjustable text size and motion.
+
+| The editor | The Studio |
+| --- | --- |
+| ![Editing a sound](docs/images/effects.png) | ![Mixing clips on three tracks](docs/images/studio.png) |
+
+## Install
+
+Get one of these from the [latest release](https://github.com/LavaIsRequired/soundboard/releases/latest). They have the same features and share the same sounds and settings.
+
+- **`Soundboard-Setup.exe`** installs it, adds shortcuts and opens fastest. No administrator rights needed.
+- **`Soundboard.exe`** runs by itself with nothing to install.
+
+It needs 64-bit Windows 10 or 11. Windows may warn you that the publisher is unknown, because the app has no paid code-signing certificate. Choose **More info**, then **Run anyway**, if you got it from this page.
 
 Press F1 in the app for keyboard shortcuts. The Studio page has its own list.
 
-Your sounds and settings live in `%APPDATA%\Soundboard`, not in this folder. Automatic backups are in its `Backups` folder. Use Settings, Data, Save backup to move everything to another computer.
+## Your data
 
-## Working on the code
+Sounds and settings live in `%APPDATA%\Soundboard` on your computer, and automatic backups are in its `Backups` folder. To move to another computer, use **Settings, Data, Save backup**.
 
-- `npm install`, then `npm start` runs the app from source
-- `npm run web` serves the interface at http://localhost:5178 (no Game mic or global hotkeys)
-- `npm run icon` redraws the icon from `build/icon.svg`
-- `npm run build` makes both versions and a signed `latest.json`, and puts them in `release`
+There is no tracking. The app goes online for two things: checking this repository for updates, and downloading the [VB-CABLE](https://vb-audio.com/Cable/) virtual microphone from its maker, only if you ask it to. VB-CABLE is a separate product with its own license.
 
-## Releasing an update
+## Build it yourself
 
-1. Raise `version` in `package.json` and run `npm run build`.
-2. Upload the three files in `release`, with those exact names, to the address in `updateFeed` in `package.json`.
+You need [Node.js](https://nodejs.org) 24 or newer.
 
-Every copy checks that address every few hours, downloads the new version and installs it when it closes. People need no account. For GitHub Releases the address is `https://github.com/OWNER/REPO/releases/latest/download/`. The address is built into each copy, so set it before sharing the first one.
+```
+git clone https://github.com/LavaIsRequired/soundboard.git
+cd soundboard
+npm install
+npm start
+```
 
-Updates are signed with the key in `.soundboard/update-key.pem` in your user folder. Never share it, and keep a spare: without it, copies already out there can't be updated.
+[CONTRIBUTING.md](CONTRIBUTING.md) covers the tests and the code, and [docs/releasing.md](docs/releasing.md) covers releases.
 
-| Where | What |
-| --- | --- |
-| `src/js/engine.js` | Playback, routing, rendering to WAV |
-| `src/js/effects.js`, `worklets.js`, `presets.js` | Effects and presets |
-| `src/js/state.js`, `io.js` | Storage, profiles, configs, import and export |
-| `src/js/studio.js`, `ui/studio.js` | The Studio: tracks, clips, live playback, mixing down, and its page |
-| `src/js/history.js` | Undo and redo, by comparing snapshots |
-| `src/js/ui/fxview.js`, `look.js` | Live effect graphs, pad symbols and pictures |
-| `src/js/ui/` | Board, editor, effect rack, pages |
-| `src/js/ui/components.js`, `motion.js` | Drop-downs, sliders, dialogs, tooltips and animations |
-| `electron/updater.js`, `src/js/update.js` | Finds, checks and installs new versions |
-| `electron/keys.js` | Hears hotkeys in other apps without taking the keys |
-| `electron/backups.js`, `src/js/backup.js` | Automatic backups |
-| `electron/speech.js`, `src/js/ui/add.js` | Typing something to say, and recording |
-| `src/js/hearing.js` | The “Will they hear me?” check |
-| `electron/game-mic.js`, `audio-devices.ps1` | Switches the Windows default microphone and back, and keeps it there while Game mic is on |
-| `src/js/voice-shape.js`, `shape-worklet.js` | Optional voice shaping for games with strict noise filters |
+## License
+
+[GNU General Public License v3.0](LICENSE). You may use, change and share it. If you share a changed version, share its source under the same license.

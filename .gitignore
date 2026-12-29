@@ -1,0 +1,10 @@
+node_modules/
+out/
+release/
+updates/
+published/
+*.exe
+*.pem
+*.key
+.env*
+*.log

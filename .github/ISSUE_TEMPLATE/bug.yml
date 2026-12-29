@@ -1,0 +1,26 @@
+name: Something is broken
+description: The app does something wrong, or doesn’t do what it should
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes: { label: What happened, description: "And what did you expect instead?" }
+    validations: { required: true }
+  - type: textarea
+    id: steps
+    attributes: { label: How to make it happen, placeholder: "1. Open…\n2. Click…" }
+    validations: { required: true }
+  - type: input
+    id: version
+    attributes: { label: Version, description: "Shown in Settings.", placeholder: 1.6.1 }
+    validations: { required: true }
+  - type: dropdown
+    id: kind
+    attributes: { label: Which download, options: [Soundboard-Setup.exe, Soundboard.exe, Run from source] }
+    validations: { required: true }
+  - type: input
+    id: game
+    attributes: { label: Game or voice app, description: "Only if it’s about Game mic or hotkeys." }
+  - type: textarea
+    id: more
+    attributes: { label: Anything else, description: "Screenshots help. Leave out anything private." }
