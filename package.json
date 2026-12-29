@@ -1,15 +1,24 @@
 {
   "name": "soundboard",
   "productName": "Soundboard",
-  "version": "1.6.0",
-  "description": "Soundboard",
+  "version": "1.6.1",
+  "description": "A free, open-source soundboard for Windows",
+  "license": "GPL-3.0-only",
+  "homepage": "https://github.com/LavaIsRequired/soundboard",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/LavaIsRequired/soundboard.git"
+  },
+  "bugs": "https://github.com/LavaIsRequired/soundboard/issues",
   "main": "electron/main.js",
   "private": true,
   "scripts": {
     "start": "electron .",
+    "test": "node --test",
     "web": "node scripts/serve.mjs",
     "icon": "electron scripts/make-icon.cjs",
     "build": "node scripts/build.mjs",
+    "release": "node scripts/release.mjs",
     "key": "node scripts/make-key.mjs"
   },
   "devDependencies": {
@@ -28,6 +37,7 @@
       "electron/**",
       "src/**",
       "build/icon.png",
+      "LICENSE",
       "package.json",
       "!node_modules/koffi/{doc,vendor,lib}",
       "!node_modules/**/*.{lib,cc,hh,inc,md}"
@@ -84,10 +94,13 @@
     },
     "npmRebuild": false
   },
-  "author": "Soundboard",
+  "author": "LavaIsRequired",
   "dependencies": {
     "koffi": "3.6.0"
   },
-  "updateFeed": "",
-  "updateKey": "MCowBQYDK2VwAyEAdlNe33InL0ab6mRim0CpOaFNBY02x1/KFceGIOQT9zs="
+  "updateFeed": "https://github.com/LavaIsRequired/soundboard/releases/latest/download/",
+  "updateKey": "MCowBQYDK2VwAyEAdlNe33InL0ab6mRim0CpOaFNBY02x1/KFceGIOQT9zs=",
+  "engines": {
+    "node": ">=24"
+  }
 }
