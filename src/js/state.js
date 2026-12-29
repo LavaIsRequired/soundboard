@@ -61,12 +61,25 @@ export function normalizePad(r = {}) {
 export const normalizeProfile = (r = {}) => ({ id: str(r.id) || uid(), name: str(r.name, 'Profile', 40) || 'Profile', color: hex(r.color, COLORS[4]), configId: str(r.configId) || null, pads: Array.isArray(r.pads) ? r.pads.map(normalizePad) : [] });
 export const normalizeConfig = (r = {}) => ({ id: str(r.id) || uid(), name: str(r.name, 'Config', 40) || 'Config', settings: normalizeSettings(r.settings) });
 export const normalizePreset = (r = {}) => ({ id: str(r.id) || uid(), name: str(r.name, 'Preset', 40) || 'Preset', speed: num(r.speed, 0.25, 4, 1), effects: normalizeEffects(r.effects) });
+export const SNAPS = [['off', 'Off'], ['clips', 'To clips'], ['bar', 'To bars'], ['beat', 'To beats'], ['half', 'To half beats'], ['quarter', 'To quarter beats']];
+export const LONGEST = 1800; // seconds in one Studio project
+export function normalizeClip(r = {}) {
+  const duration = num(r.duration, 0.01, 1e5, 0.01), speed = num(r.speed, 0.25, 4, 1), offset = num(r.offset, 0, duration - 0.001, 0);
+  const points = (Array.isArray(r.points) ? r.points : []).filter((p) => Number.isFinite(p?.t) && Number.isFinite(p?.v)).map((p) => ({ t: clamp(p.t, 0, duration), v: clamp(p.v, 0, 1.5) })).sort((a, b) => a.t - b.t).slice(0, 200);
+  return { id: str(r.id) || uid(), fileId: str(r.fileId), name: str(r.name, 'Untitled') || 'Untitled', duration, start: num(r.start, 0, LONGEST, 0), offset, length: num(r.length, 0.001, (duration - offset) / speed, (duration - offset) / speed), speed, reverse: !!r.reverse, gain: num(r.gain, -30, 24, 0), fadeIn: num(r.fadeIn, 0, LONGEST, 0), fadeOut: num(r.fadeOut, 0, LONGEST, 0), points };
+}
+export const normalizeTrack = (r = {}, i = 0) => ({ id: str(r.id) || uid(), name: str(r.name, `Track ${i + 1}`, 40) || `Track ${i + 1}`, color: hex(r.color, COLORS[(i * 3 + 4) % COLORS.length]), volume: num(r.volume, 0, 1.5, 1), pan: num(r.pan, -1, 1, 0), mute: !!r.mute, solo: !!r.solo, effects: normalizeEffects(r.effects), clips: Array.isArray(r.clips) ? r.clips.map(normalizeClip) : [] });
+export const normalizeMix = (r = {}) => ({ id: str(r.id) || uid(), name: str(r.name, 'My mix', 40) || 'My mix', bpm: num(r.bpm, 40, 300, 120), snap: SNAPS.some(([k]) => k === r.snap) ? r.snap : 'clips', padId: str(r.padId), tracks: Array.isArray(r.tracks) && r.tracks.length ? r.tracks.slice(0, 32).map(normalizeTrack) : [normalizeTrack({}, 0), normalizeTrack({}, 1)] });
+/** Every stored file something still needs: sounds, pictures and Studio clips. */
+export const filesUsed = (s) => [...new Set([...(s.profiles ?? []).flatMap((p) => p.pads.flatMap((x) => [x.fileId, x.image])), ...(s.mixes ?? []).flatMap((m) => m.tracks.flatMap((t) => t.clips.map((c) => c.fileId)))].filter(Boolean))];
 function normalizeState(r = {}) {
+  const mixes = (Array.isArray(r.mixes) ? r.mixes : []).map(normalizeMix);
   const profiles = (Array.isArray(r.profiles) ? r.profiles : []).map(normalizeProfile), configs = (Array.isArray(r.configs) ? r.configs : []).map(normalizeConfig);
   if (!profiles.length) profiles.push(normalizeProfile({ name: 'Main board' }));
   if (!configs.length) configs.push(normalizeConfig({ name: 'Default' }));
   return {
     version: 1, profiles, configs, presets: (Array.isArray(r.presets) ? r.presets : []).map(normalizePreset),
+    mixes, activeMix: mixes.some((x) => x.id === r.activeMix) ? r.activeMix : mixes[0]?.id ?? '',
     activeProfile: profiles.some((x) => x.id === r.activeProfile) ? r.activeProfile : profiles[0].id,
     activeConfig: configs.some((x) => x.id === r.activeConfig) ? r.activeConfig : configs[0].id,
     app: { gameMic: !!r.app?.gameMic, gameMicHidden: !!r.app?.gameMicHidden, ignoredVersion: str(r.app?.ignoredVersion, '', 20), alwaysOnTop: !!r.app?.alwaysOnTop, closeToTray: !!r.app?.closeToTray, launchAtLogin: !!r.app?.launchAtLogin, backedUp: str(r.app?.backedUp, '', 64), voice: str(r.app?.voice, '', 200), editorWidth: Math.round(num(r.app?.editorWidth, 340, 900, 440)) },
@@ -115,7 +128,7 @@ export async function loadState() {
   navigator.storage?.persist?.();
   addEventListener('pagehide', () => save.flush());
   // Audio whose last pad was deleted is cleaned up on the next start, so Undo works meanwhile.
-  const used = new Set(store.s.profiles.flatMap((p) => p.pads.flatMap((x) => [x.fileId, x.image])));
+  const used = new Set(filesUsed(store.s));
   for (const id of await files.keys()) if (!used.has(id)) await files.remove(id);
 }
 export async function replaceState(raw) { save.flush(); store.s = normalizeState(raw); await req(table('kv', 'readwrite').put(clone(store.s), 'state')); }
@@ -158,7 +171,7 @@ async function soundOf(blob) {
 }
 
 /** Stores an audio file and returns the parts of a pad that depend on it. */
-async function ingest(blob, name) {
+export async function ingest(blob, name) {
   if (blob.type.startsWith('video/')) blob = await soundOf(blob);
   const buffer = await engine.ctx.decodeAudioData(await blob.arrayBuffer());
   const fileId = uid();

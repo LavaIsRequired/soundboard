@@ -5,10 +5,14 @@ import { addBuffer, addSound, commit, getBuffer, on, replaceAudio, setSetting, s
 import { starterBuffers } from './starter.js';
 import { clone, count, download, safeFileName, uid } from './util.js';
 import { asOne, redo, undo } from './history.js';
+import { finishTake, player } from './studio.js';
 import { toast, undoToast } from './ui/components.js';
 
 export const ui = { page: 'board', editing: null, search: '', group: '', arrange: false, selecting: null, copied: null };
-export const go = (page) => { ui.page = page; if (page !== 'board') { ui.editing = null; ui.selecting = null; } commit('page'); };
+export const go = (page) => { if (ui.page === 'studio' && page !== 'studio') stopStudio(); ui.page = page; if (page !== 'board') { ui.editing = null; ui.selecting = null; } commit('page'); };
+/** A take in progress is kept. */
+export function stopStudio() { if (player.recording) finishTake().catch((e) => toast(e.message, { bad: true })); else player.stop(); }
+export function stopEverything() { engine.stopAll(); stopStudio(); }
 export const edit = (id) => { ui.editing = id; commit('editor'); };
 
 const released = new Set();
@@ -135,7 +139,7 @@ export function visiblePads() {
 }
 
 // ---------- hotkeys ----------
-const COMMANDS = { hkStop: () => engine.stopAll(), hkMute: () => setSetting('muted', !store.settings.muted), hkMic: () => setSetting('micMuted', !store.settings.micMuted), hkRandom: playRandom, hkNext: () => cycleProfile(1), hkPrev: () => cycleProfile(-1) };
+const COMMANDS = { hkStop: stopEverything, hkMute: () => setSetting('muted', !store.settings.muted), hkMic: () => setSetting('micMuted', !store.settings.micMuted), hkRandom: playRandom, hkNext: () => cycleProfile(1), hkPrev: () => cycleProfile(-1) };
 const COMMAND_NAMES = { hkStop: 'Stop all', hkMute: 'Mute sounds', hkMic: 'Mute microphone', hkRandom: 'Play a random sound', hkNext: 'Next profile', hkPrev: 'Previous profile' };
 let globals = new Map(); // what the desktop app reports -> hotkey
 
@@ -197,7 +201,7 @@ export function initHotkeys() {
   addEventListener('blur', () => { down.forEach(release); down.clear(); });
   const away = new Map(); // pads held down from another app
   window.desktop?.onHotkey((name, isDown) => {
-    if (name === '@stop') return engine.stopAll();
+    if (name === '@stop') return stopEverything();
     if (!isDown) { const p = away.get(name); away.delete(name); if (p) release(p); return; }
     if (!globals.has(name)) return;
     // Reserved keys report only the press, so a "hold" sound starts and stops with separate presses.

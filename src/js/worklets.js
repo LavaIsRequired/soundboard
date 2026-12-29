@@ -161,6 +161,30 @@ class Level extends Base {
   }
 }
 
+/** Hands over exactly what comes in, with the frame it arrived at, so a take can be lined up to the sample. */
+class Capture extends Base {
+  constructor() {
+    super();
+    this.n = 0;
+    this.port.onmessage = () => { this.send(); this.alive = false; };
+  }
+  send() {
+    if (this.n) this.port.postMessage({ frame: this.frame, data: this.data.map((d) => d.slice(0, this.n)) });
+    this.n = 0;
+  }
+  process([input]) {
+    if (!this.alive) return false;
+    if (!input.length) { this.send(); return true; }
+    if (this.n && input.length !== this.data.length) this.send();
+    if (!this.n) { this.frame = currentFrame; this.data = input.map(() => new Float32Array(2048)); }
+    input.forEach((d, c) => this.data[c].set(d, this.n));
+    this.n += input[0].length;
+    if (this.n >= 2048) this.send();
+    return true;
+  }
+}
+
+registerProcessor('sb-capture', Capture);
 registerProcessor('sb-level', Level);
 registerProcessor('sb-pitch', Pitch);
 registerProcessor('sb-warp', Warp);

@@ -1,5 +1,5 @@
 import { checkForUpdate, installUpdate, update } from '../update.js';
-import { claimHotkey, go, stepBack, stepForward, switchConfig, switchProfile } from '../actions.js';
+import { claimHotkey, go, stepBack, stepForward, switchConfig, switchProfile, ui } from '../actions.js';
 import { engine } from '../engine.js';
 import { canRedo, canUndo } from '../history.js';
 import { VOICE_PRESETS, VOICE_START } from '../presets.js';
@@ -84,9 +84,10 @@ function versionRow() {
 }
 const settingRow = (it, devices, redraw) => h('div', { class: 'field' }, h('div', { class: 'field-label' }, h('span', {}, it.label), it.hint && h('small', {}, it.hint)), control(it, devices, redraw));
 
+const STUDIO_KEYS = [['Space', 'Play or pause'], ['R', 'Record'], ['S', 'Split at the playhead'], ['V', 'Show volume curves'], ['Enter', 'Edit the clip'], ['Delete', 'Delete clips'], ['Arrow keys', 'Move clips, or the playhead'], ['Ctrl+D', 'Duplicate clips'], ['Ctrl+C, X, V', 'Copy, cut, paste at the playhead'], ['Ctrl+A', 'Choose every clip'], ['Home or End', 'Go to the start or end'], ['Ctrl+Z', 'Undo'], ['Ctrl+Y', 'Redo'], ['+ or −', 'Zoom in or out'], ['Ctrl and wheel', 'Zoom at the pointer'], ['Shift and wheel', 'Move along'], ['Alt while dragging', 'Ignore snapping'], ['F1', 'Show this list']];
 export function shortcutHelp() {
-  const s = store.settings, rows = [['Ctrl+F', 'Search'], ['1 to 9', 'Play the first nine sounds'], ['Arrow keys', 'Move between sounds'], ['Enter or Space', 'Play the highlighted sound'], ['F2', 'Edit the highlighted sound'], ['Delete', 'Delete the highlighted sound'], ['Shift+F10', 'Open its options'], ['Ctrl+Z', 'Undo'], ['Ctrl+Y', 'Redo'], ['Mouse wheel on a waveform', 'Zoom in or out'], ['Shift and wheel', 'Move along a zoomed waveform'], ['Escape', 'Close the editor or a menu'], ['Enter on a slider', 'Type an exact value'], ['F1', 'Show this list'], [s.hkStop, 'Stop all sounds'], [s.hkMute, 'Mute sounds'], [s.hkMic, 'Mute microphone'], [s.hkRandom, 'Play a random sound'], [s.hkNext, 'Next profile'], [s.hkPrev, 'Previous profile']];
-  return infoBox('Keyboard shortcuts', h('dl', { class: 'keys', tabindex: 0 }, rows.filter(([k]) => k).map(([k, t]) => h('div', {}, h('dt', {}, h('kbd', {}, k)), h('dd', {}, t)))));
+  const s = store.settings, rows = ui.page === 'studio' ? STUDIO_KEYS : [['Ctrl+F', 'Search'], ['1 to 9', 'Play the first nine sounds'], ['Arrow keys', 'Move between sounds'], ['Enter or Space', 'Play the highlighted sound'], ['F2', 'Edit the highlighted sound'], ['Delete', 'Delete the highlighted sound'], ['Shift+F10', 'Open its options'], ['Ctrl+Z', 'Undo'], ['Ctrl+Y', 'Redo'], ['Mouse wheel on a waveform', 'Zoom in or out'], ['Shift and wheel', 'Move along a zoomed waveform'], ['Escape', 'Close the editor or a menu'], ['Enter on a slider', 'Type an exact value'], ['F1', 'Show this list'], [s.hkStop, 'Stop all sounds'], [s.hkMute, 'Mute sounds'], [s.hkMic, 'Mute microphone'], [s.hkRandom, 'Play a random sound'], [s.hkNext, 'Next profile'], [s.hkPrev, 'Previous profile']];
+  return infoBox(ui.page === 'studio' ? 'Studio shortcuts' : 'Keyboard shortcuts', h('dl', { class: 'keys', tabindex: 0 }, rows.filter(([k]) => k).map(([k, t]) => h('div', {}, h('dt', {}, h('kbd', {}, k)), h('dd', {}, t)))));
 }
 
 function autoBackups(act) {

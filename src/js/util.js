@@ -32,6 +32,7 @@ export function formatValue(v, unit = '') {
   if (unit === 'Hz') return v >= 1000 ? `${(v / 1000).toFixed(1)} kHz` : `${v < 1 ? v.toFixed(2) : v < 10 ? v.toFixed(1) : Math.round(v)} Hz`;
   if (unit === 'dB') return `${v > 0 ? '+' : ''}${Number(v.toFixed(1))} dB`;
   if (unit === 'dB less') return `${Number(v.toFixed(1))} dB`; // an amount, not a level: no plus sign
+  if (unit === 'clock') { const n = Math.round(v * 1000); return `${Math.floor(n / 60000)}:${String(Math.floor(n / 1000) % 60).padStart(2, '0')}.${String(n % 1000).padStart(3, '0')}`; }
   if (unit === 'st') return `${v > 0 ? '+' : ''}${Number(v.toFixed(1))} st`;
   if (unit === 'x') return `${v.toFixed(2)}×`;
   if (unit === 's') return `${v.toFixed(2)} s`;
@@ -48,6 +49,7 @@ export function formatValue(v, unit = '') {
 export function parseValue(text, unit = '') {
   const t = text.trim().toLowerCase().replace(',', '.'), m = /^([+-]?\d*\.?\d+)\s*(k)?/.exec(t);
   if (unit === 'pan' && /^c/.test(t)) return 0;
+  if (unit === 'clock' && /^\d+:/.test(t)) { const [min, sec] = t.split(':').map(parseFloat); return Number.isFinite(sec) ? min * 60 + sec : null; }
   if (!m) return null;
   const v = parseFloat(m[1]) * (m[2] ? 1000 : 1);
   if (unit === '%') return v / 100;

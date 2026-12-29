@@ -5,7 +5,7 @@ There are two versions with the same features, and they share the same sounds an
 - `Soundboard-Setup.exe` installs it for you (no administrator needed), adds shortcuts and opens fastest.
 - `Soundboard.exe` runs by itself with nothing to install.
 
-Press F1 in the app for keyboard shortcuts.
+Press F1 in the app for keyboard shortcuts. The Studio page has its own list.
 
 Your sounds and settings live in `%APPDATA%\Soundboard`, not in this folder. Automatic backups are in its `Backups` folder. Use Settings, Data, Save backup to move everything to another computer.
 
@@ -30,6 +30,7 @@ Updates are signed with the key in `.soundboard/update-key.pem` in your user fol
 | `src/js/engine.js` | Playback, routing, rendering to WAV |
 | `src/js/effects.js`, `worklets.js`, `presets.js` | Effects and presets |
 | `src/js/state.js`, `io.js` | Storage, profiles, configs, import and export |
+| `src/js/studio.js`, `ui/studio.js` | The Studio: tracks, clips, live playback, mixing down, and its page |
 | `src/js/history.js` | Undo and redo, by comparing snapshots |
 | `src/js/ui/fxview.js`, `look.js` | Live effect graphs, pad symbols and pictures |
 | `src/js/ui/` | Board, editor, effect rack, pages |

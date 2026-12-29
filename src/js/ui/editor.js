@@ -153,7 +153,7 @@ function waveform(pad, onedit) {
 }
 
 /** Drag handle on the editor's left edge. */
-function widthHandle() {
+export function widthHandle() {
   const LEAST = 340, set = (w) => { const v = Math.round(clamp(w, LEAST, 900)); store.s.app.editorWidth = v; document.documentElement.style.setProperty('--editor', `${v}px`); el.setAttribute('aria-valuenow', v); dispatchEvent(new Event('editorwidth')); };
   const real = () => el.parentElement.offsetWidth; // the window can hold it narrower than was asked for
   const el = h('div', { class: 'width-handle', role: 'separator', tabindex: 0, 'aria-orientation': 'vertical', 'aria-label': 'Editor width', 'aria-valuemin': LEAST, 'aria-valuemax': 900, 'aria-valuenow': store.s.app.editorWidth, title: 'Drag to resize. Double-click to reset.',
@@ -273,7 +273,7 @@ export function editorView(id) {
     const on = engine.isPlaying(id);
     if (on !== shown) { shown = on; play.replaceChildren(icon(on ? 'stop' : 'play'), on ? 'Stop' : 'Play'); }
   };
-  root.padId = ui.editing;
+  root.key = ui.editing;
   root.restyle = () => { wave.draw(); rack?.restyle(); };
   root.restoreScroll = () => { if (scrolled.id === id && scrolled.tab === tab) body.scrollTop = scrolled.top; };
   return root;

@@ -18,7 +18,7 @@ export function h(tag, props = {}, ...kids) {
 }
 
 const ICONS = {
-  board: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z', effects: 'M6 3v7M6 14v7M12 3v3M12 10v11M18 3v10M18 17v4M4 12h4M10 8h4M16 15h4',
+  board: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z', studio: 'M4 5h9v4H4zM9 11h11v4H9zM4 17h7v4H4z', cut: 'M12 3v18M8 7H4v10h4M16 7h4v10h-4', curve: 'M3 18C9 18 9 6 15 6h6M9 12h.01', start: 'M6 5v14M19 5l-9 7 9 7z', pause: 'M7 5h3v14H7zM14 5h3v14h-3z', record: 'M12 6a6 6 0 1 0 0 12 6 6 0 0 0 0-12z', effects: 'M6 3v7M6 14v7M12 3v3M12 10v11M18 3v10M18 17v4M4 12h4M10 8h4M16 15h4',
   mic: 'M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zM5 11a7 7 0 0 0 14 0M12 18v3', micoff: 'M9 9v2a3 3 0 0 0 5 2.2M15 10V6a3 3 0 0 0-5.7-1.3M5 11a7 7 0 0 0 11 5.7M19 11a7 7 0 0 1-.6 2.8M12 18v3M4 3l16 18',
   library: 'M4 5h16v5H4zM4 14h16v5H4zM8 7.5h.01M8 16.5h.01', settings: 'M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM12 2v4M12 18v4M4.9 4.9l2.9 2.9M16.2 16.2l2.9 2.9M2 12h4M18 12h4M4.9 19.1l2.9-2.9M16.2 7.8l2.9-2.9',
   plus: 'M12 5v14M5 12h14', close: 'M6 6l12 12M18 6L6 18', more: 'M5 12h.01M12 12h.01M19 12h.01', play: 'M7 4l13 8-13 8z', stop: 'M6 6h12v12H6z', up: 'M6 15l6-6 6 6', down: 'M6 9l6 6 6-6',

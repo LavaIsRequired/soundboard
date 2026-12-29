@@ -1,5 +1,5 @@
 // Import and export of profiles, configs, presets and full backups.
-import { commit, files, normalizeConfig, normalizePreset, normalizeProfile, replaceState, store } from './state.js';
+import { commit, files, filesUsed, normalizeConfig, normalizePreset, normalizeProfile, replaceState, store } from './state.js';
 import { count, download, safeFileName, uid } from './util.js';
 
 const toBase64 = (blob) => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result.slice(r.result.indexOf(',') + 1)); r.onerror = () => no(r.error); r.readAsDataURL(blob); });
@@ -24,8 +24,7 @@ export async function exportProfile(p) { download(await pack({ format: 'soundboa
 export function exportConfig(c) { download(new Blob([JSON.stringify({ format: 'soundboard-config', version: 1, config: c }, null, 2)], { type: 'application/json' }), `${safeFileName(c.name)}.sbconfig.json`); }
 export function exportPresets() { download(new Blob([JSON.stringify({ format: 'soundboard-presets', version: 1, presets: store.s.presets }, null, 2)], { type: 'application/json' }), 'Effect presets.sbpresets.json'); }
 export async function exportBackup() {
-  const ids = store.s.profiles.flatMap((p) => p.pads.flatMap((x) => [x.fileId, x.image])).filter(Boolean);
-  download(await pack({ format: 'soundboard-backup', version: 1, state: store.s }, ids), `Soundboard backup ${new Date().toISOString().slice(0, 10)}.sbbackup.json`);
+  download(await pack({ format: 'soundboard-backup', version: 1, state: store.s }, filesUsed(store.s)), `Soundboard backup ${new Date().toISOString().slice(0, 10)}.sbbackup.json`);
 }
 
 export async function readFile(file) {
@@ -66,5 +65,6 @@ export async function importData(data) {
 export async function restoreBackup(data) {
   const map = await storeFiles(data.files), state = data.state ?? {};
   for (const p of state.profiles ?? []) for (const x of p.pads ?? []) { x.fileId = map.get(x.fileId) ?? ''; x.image = map.get(x.image) ?? ''; }
+  for (const m of state.mixes ?? []) for (const t of m.tracks ?? []) t.clips = (t.clips ?? []).filter((c) => map.has(c.fileId)).map((c) => ({ ...c, fileId: map.get(c.fileId) }));
   await replaceState(state);
 }

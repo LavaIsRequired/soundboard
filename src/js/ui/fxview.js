@@ -229,7 +229,7 @@ function palette() {
 const seen = new WeakMap(), sight = new IntersectionObserver((list) => { for (const x of list) seen.set(x.target, x.isIntersecting); });
 
 /** Picture for one effect. `voice` shows the microphone's spectrum instead of the sounds'. */
-export function effectView(e, voice = false) {
+export function effectView(e, voice = false) { // or a node of its own: { scope, active() }
   const view = VIEWS[e.type], draw = view.draw ?? view, spectral = ['bass', 'eq', 'filter', 'radio', 'phaser'].includes(e.type);
   const canvas = h('canvas', { class: 'fx-view', 'aria-hidden': 'true' }), p = { g: canvas.getContext('2d') };
   let active = false, turn = 0, time = 0;
@@ -237,7 +237,7 @@ export function effectView(e, voice = false) {
     const w = canvas.clientWidth, ht = canvas.clientHeight, dpr = Math.max(1, devicePixelRatio);
     if (!w || !ht) return;
     if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(ht * dpr)) { canvas.width = Math.round(w * dpr); canvas.height = Math.round(ht * dpr); }
-    Object.assign(p, palette(), { w, h: ht, points: Math.min(220, Math.round(w / 2)), spectrum: active && spectral ? (voice ? engine.micScope : engine.scope) : null });
+    Object.assign(p, palette(), { w, h: ht, points: Math.min(220, Math.round(w / 2)), spectrum: active && spectral ? (voice.active ? voice.scope() : voice ? engine.micScope : engine.scope) : null });
     p.g.setTransform(canvas.width / w, 0, 0, canvas.height / ht, 0, 0);
     p.g.clearRect(0, 0, w, ht);
     if (active) time = engine.ctx.currentTime; // stays where it was when the sound ends
@@ -245,7 +245,7 @@ export function effectView(e, voice = false) {
   };
   /** Called every frame; draws every other one, and only while there is something to see. */
   canvas.tick = () => {
-    const on = !still() && e.enabled && (spectral || view.moves) && !!(voice ? engine.micStream : engine.voices.length || engine.ringing.size);
+    const on = !still() && e.enabled && (spectral || view.moves) && !!(voice.active ? voice.active() : voice ? engine.micStream : engine.voices.length || engine.ringing.size);
     if (on !== active) { active = on; if (!on) canvas.draw(); }
     if (active && ++turn % 2 === 0 && seen.get(canvas)) canvas.draw();
   };

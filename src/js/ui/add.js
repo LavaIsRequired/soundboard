@@ -76,7 +76,8 @@ export async function recordDialog() {
   if (yes && take) await addAndEdit(take, name.value.trim() || 'Recording', { icon: 'mic' });
 }
 
-export async function speakDialog() {
+/** With `take`, the result goes there instead of onto the board. */
+export async function speakDialog(take) {
   let voices;
   try { voices = await desktop.speech.voices(); } catch { voices = []; }
   if (!voices.length) return toast('Windows has no voices installed. Add one in Windows Settings, Time & language, Speech.', { bad: true });
@@ -99,13 +100,14 @@ export async function speakDialog() {
     field('Voice', '', select('Voice', voice, voices.map((v) => [v.id, `${v.name.replace(/^Microsoft /, '')}${many ? ` (${v.language})` : ''}`]), (v) => { voice = v; listen.stop(); })),
     field('Speed', '', slider({ label: 'Speed', min: 0.5, max: 2, def: 1, unit: 'x' }, rate, (v) => { rate = v; listen.stop(); })),
     h('div', { class: 'row' }, listen, h('small', { class: 'dim' }, 'Made on this computer. Nothing goes online.')));
-  const yes = await dialog('Type something to say', body, 'Add to board', false, 'Cancel', (b) => { ok = b; b.disabled = true; text.focus(); });
+  const yes = await dialog('Type something to say', body, take ? 'Add to track' : 'Add to board', false, 'Cancel', (b) => { ok = b; b.disabled = true; text.focus(); });
   listen.stop();
   if (!yes || !text.value.trim()) return;
   const words = text.value.trim().replace(/\s+/g, ' ');
   try {
     const buffer = await make(), [trimStart, trimEnd] = findSilence(buffer, -50);
     store.s.app.voice = voice;
-    await addAndEdit(buffer, words.length > 32 ? `${words.slice(0, 31).trimEnd()}…` : words, { icon: 'speech', trimStart, trimEnd });
+    const name = words.length > 32 ? `${words.slice(0, 31).trimEnd()}…` : words;
+    if (take) await take(buffer, name, trimStart, trimEnd ?? buffer.duration); else await addAndEdit(buffer, name, { icon: 'speech', trimStart, trimEnd });
   } catch (e) { toast(clean(e), { bad: true }); }
 }

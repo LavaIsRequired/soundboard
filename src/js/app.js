@@ -1,4 +1,4 @@
-import { addFiles, go, initHotkeys, switchConfig, switchProfile, ui } from './actions.js';
+import { addFiles, go, initHotkeys, stopEverything, switchConfig, switchProfile, ui } from './actions.js';
 import { engine } from './engine.js';
 import { gameMic, startGameMic } from './gamemic.js';
 import { startUpdates } from './update.js';
@@ -10,10 +10,12 @@ import { boardPage, markPlaying, showProgress, tickPads, wave } from './ui/board
 import { closePanel, h, icon, iconButton, initTips, select, setToastTime, slider, toast } from './ui/components.js';
 import { crossfade, enter, flip, keepFocus, setMotion } from './ui/motion.js';
 import { editorView } from './ui/editor.js';
+import { player, studio } from './studio.js';
+import { studioPage, studioPanel, studioPanelKey } from './ui/studio.js';
 import { effectsPage, gameMicPage, libraryPage, newProfile, profileMenu, settingsPage, shortcutHelp } from './ui/pages.js';
 
 const $ = (id) => document.getElementById(id);
-const PAGES = { board: ['Board', 'board', boardPage], effects: ['Effects', 'effects', effectsPage], gamemic: ['Game mic', 'mic', gameMicPage], library: ['Profiles and configs', 'library', libraryPage], settings: ['Settings', 'settings', settingsPage] };
+const PAGES = { board: ['Board', 'board', boardPage], studio: ['Studio', 'studio', studioPage], effects: ['Effects', 'effects', effectsPage], gamemic: ['Game mic', 'mic', gameMicPage], library: ['Profiles and configs', 'library', libraryPage], settings: ['Settings', 'settings', settingsPage] };
 const narrow = matchMedia('(max-width: 1100px)');
 let page = null, editor = null;
 
@@ -32,13 +34,13 @@ function drawPage() { // the grid is measured once it is on the page
 function drawEditor() {
   closePanel();
   if (ui.page !== 'board') ui.editing = null;
-  const was = editor, same = was && ui.editing === was.padId;
-  editor = ui.editing && editorView(ui.editing);
+  const key = ui.page === 'studio' ? studioPanelKey() : ui.editing, was = editor, same = was && key === was.key;
+  editor = key ? (ui.page === 'studio' ? studioPanel() : editorView(key)) : null;
   // Pads glide to their new places when the editor opens or closes beside them.
   flip($('main'), 'data-pad', () => { if (editor) keepFocus($('editor'), () => $('editor').replaceChildren(editor)); else $('editor').replaceChildren(); page?.fit?.(); });
   if (same) editor?.restoreScroll();
   if (editor && !same) enter(editor, { x: was ? 0 : 10, y: 0 });
-  if (!editor && was?.padId) document.querySelector(`[data-pad="${was.padId}"] .pad-main`)?.focus({ preventScroll: true });
+  if (!editor && was) document.querySelector(`[data-pad="${was.key}"] .pad-main, [data-clip="${was.key}"]`)?.focus({ preventScroll: true });
   for (const el of document.querySelectorAll('.pad')) el.classList.toggle('editing', el.dataset.pad === ui.editing);
 }
 
@@ -50,7 +52,7 @@ function buildTransport() {
   muteBtn = h('button', { type: 'button', class: 'icon-btn', onclick: () => setSetting('muted', !store.settings.muted) });
   micBtn = h('button', { type: 'button', class: 'icon-btn', onclick: () => setSetting('micMuted', !store.settings.micMuted) });
   now = h('div', { class: 'now', role: 'group', 'aria-label': 'Now playing' });
-  $('transport').replaceChildren(h('button', { type: 'button', class: 'btn stop-all', onclick: () => engine.stopAll() }, icon('stop'), 'Stop all'), now, micBtn, h('div', { class: 'meters', 'aria-hidden': 'true' }, meter(), meter()), muteBtn, master);
+  $('transport').replaceChildren(h('button', { type: 'button', class: 'btn stop-all', onclick: stopEverything }, icon('stop'), 'Stop all'), now, micBtn, h('div', { class: 'meters', 'aria-hidden': 'true' }, meter(), meter()), muteBtn, master);
   drawTransport(); drawNow();
 }
 function drawTransport() {
@@ -64,7 +66,7 @@ function drawTransport() {
 let strip = null;
 function drawNow() {
   const list = engine.voices, main = list.at(-1), rest = list.slice(0, -1).reverse(), few = rest.slice(0, 4);
-  if (!main) { strip = null; now.replaceChildren(h('span', { class: 'dim' }, 'Nothing playing')); return; }
+  if (!main) { strip = null; now.replaceChildren(h('span', { class: 'dim label' }, player.playing ? `${player.recording ? 'Recording in' : 'Playing'} “${studio.mix.name}”. Only you hear the Studio.` : 'Nothing playing')); return; }
   if (strip?.v !== main) {
     const time = h('span', { class: 'strip-time' }), el = h('div', { class: 'strip playing', style: { '--c': main.pad.color } },
       h('button', { type: 'button', class: 'icon-btn', 'aria-label': `Stop ${main.pad.name}`, title: 'Stop this sound', onclick: () => engine.stopVoice(main) }, icon('stop')),
@@ -87,7 +89,7 @@ function tickNow() {
 }
 const METER_FLOOR = -54;
 function tickMeters() {
-  const levels = engine.levels(), t = performance.now();
+  const mix = player.levels(), levels = engine.levels().map((v, i) => Math.max(v, mix[i])), t = performance.now();
   lit = false;
   levels.forEach((p, i) => {
     const m = bars[i], x = p < 0.001 ? 0 : Math.min(1, Math.max(0, 1 - (20 * Math.log10(p)) / METER_FLOOR));
@@ -136,17 +138,17 @@ function dropFiles() {
   const hasFiles = (e) => e.dataTransfer?.types.includes('Files');
   let depth = 0;
   const show = (v) => document.body.classList.toggle('dropping', v);
-  addEventListener('dragenter', (e) => { if (hasFiles(e)) { depth++; show(true); } });
-  addEventListener('dragleave', (e) => { if (hasFiles(e) && --depth <= 0) { depth = 0; show(false); } });
-  addEventListener('dragover', (e) => { if (hasFiles(e)) e.preventDefault(); });
-  addEventListener('drop', (e) => { if (!hasFiles(e)) return; e.preventDefault(); depth = 0; show(false); go('board'); addFiles(e.dataTransfer.files); });
+  addEventListener('dragenter', (e) => { if (hasFiles(e)) { depth++; show(!page?.drop); } });
+  addEventListener('dragleave', (e) => { if (hasFiles(e) && --depth <= 0) { depth = 0; show(false); page?.dragOver?.(null); } });
+  addEventListener('dragover', (e) => { if (hasFiles(e)) { e.preventDefault(); page?.dragOver?.(e); } });
+  addEventListener('drop', (e) => { if (!hasFiles(e)) return; e.preventDefault(); depth = 0; show(false); if (page?.drop) return page.drop(e); go('board'); addFiles(e.dataTransfer.files); });
 }
 
 let idle = 0, lit = false;
 function frame() {
   requestAnimationFrame(frame);
   // The meters rest once the sound has died away.
-  idle = engine.voices.length || engine.ringing.size ? 0 : idle + 1;
+  idle = engine.voices.length || engine.ringing.size || player.playing ? 0 : idle + 1;
   if (idle < 90 || lit) {
     tickMeters();
     tickPads();
@@ -163,18 +165,19 @@ async function start() {
   document.documentElement.style.setProperty('--editor', `${store.s.app.editorWidth}px`);
   startHistory();
   await engine.init(store.settings.latency);
-  on('settings', () => { engine.applySettings(store.settings); updateLook(); drawTransport(); const p = pick(PADS); if (p !== padsNow) { padsNow = p; if (ui.page === 'board') page.redraw(); } });
+  on('settings', () => { engine.applySettings(store.settings); player.volume(); updateLook(); drawTransport(); const p = pick(PADS); if (p !== padsNow) { padsNow = p; if (ui.page === 'board') page.redraw(); } });
   on('selection', () => { if (ui.page === 'board') page.redraw(); });
   on('board', () => { if (ui.page === 'board') page.redraw(); drawRail(); if (editor && !store.pad(ui.editing)) { ui.editing = null; drawEditor(); } });
   on('page', () => { closePanel(); drawRail(); drawPage(); drawEditor(); $('main').scrollTop = 0; enter(page); });
   on('editor', drawEditor);
   on('profiles', () => { drawRail(); if (ui.page === 'library') drawPage(); });
   on('presets', () => { if (ui.page === 'effects') drawPage(); });
-  on('rebuild', () => { if (ui.page !== 'board') drawPage(); });
+  on('rebuild', () => { if (ui.page !== 'board' && ui.page !== 'studio') drawPage(); });
   on('gamemic', () => { drawRail(); drawTransport(); if (ui.page === 'gamemic' || ui.page === 'board') drawPage(); });
   on('window', () => window.desktop?.applyWindow({ ...store.s.app }));
   on('savefailed', () => toast('Your changes could not be saved. The disk may be full.', { bad: true }));
   engine.addEventListener('voices', () => { drawNow(); markPlaying(); });
+  player.addEventListener('state', drawNow);
   engine.addEventListener('route', () => { drawTransport(); });
   engine.addEventListener('problem', (e) => toast(e.detail, { bad: true }));
   navigator.mediaDevices?.addEventListener('devicechange', () => { engine.applySettings(store.settings); commit('rebuild'); });

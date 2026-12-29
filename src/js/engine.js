@@ -1,7 +1,7 @@
 import { EFFECTS, Rack, tailOf, worklet } from './effects.js';
 import { clamp, dbToGain, volToGain } from './util.js';
 
-const WORKLETS = new URL('./worklets.js', import.meta.url).href;
+export const WORKLETS = new URL('./worklets.js', import.meta.url).href;
 const SHAPER = new URL('./shape-worklet.js', import.meta.url).href;
 /** Virtual cables. Never usable as the real microphone: that would feed back. */
 export const CABLE = /CABLE (In|Out)put|Steam Streaming Microphone/i;
@@ -18,8 +18,17 @@ function softCeiling(ctx) {
 }
 const MIX_TRIM = dbToGain(-2 * 0.57); // undoes the second output limiter's built-in makeup gain
 
+/** Limiter and soft ceiling. Quiet and normal levels pass through unchanged. */
+export function guard(ctx) {
+  const limiter = ctx.createDynamicsCompressor(), trim = ctx.createGain(), [into, out] = softCeiling(ctx);
+  for (const [k, v] of Object.entries({ knee: 0, attack: 0.001, release: 0.08, ratio: 20, threshold: CEILING })) limiter[k].value = v;
+  trim.gain.value = dbToGain(CEILING * 0.57); // undoes the limiter's built-in makeup gain
+  limiter.connect(trim).connect(into);
+  return [limiter, out];
+}
+
 const reversedCache = new WeakMap(), peakCache = new WeakMap();
-function reversed(ctx, buffer) {
+export function reversed(ctx, buffer) {
   if (!reversedCache.has(buffer)) {
     const r = ctx.createBuffer(buffer.numberOfChannels, buffer.length, buffer.sampleRate);
     for (let c = 0; c < buffer.numberOfChannels; c++) r.copyToChannel(buffer.getChannelData(c).slice().reverse(), c);
@@ -33,7 +42,7 @@ export function trimRange(pad, buffer) {
   return [start, end];
 }
 /** Gain that brings the trimmed part of a sound to a peak of -1 dB. */
-function normalizeGain(pad, buffer) {
+export function normalizeGain(pad, buffer) {
   const [s, e] = trimRange(pad, buffer), key = `${s}|${e}`;
   const hit = peakCache.get(buffer);
   if (hit?.key === key) return hit.gain;
@@ -151,16 +160,13 @@ class Engine extends EventTarget {
     this.bus = g();
     this.rack = new Rack(ctx);
     this.master = g();
-    this.limiter = ctx.createDynamicsCompressor();
-    for (const [k, v] of Object.entries({ knee: 0, attack: 0.001, release: 0.08, ratio: 20, threshold: CEILING })) this.limiter[k].value = v;
-    this.limiterTrim = g(dbToGain(CEILING * 0.57)); // undoes the limiter's built-in makeup gain
+    const [limiter, limited] = guard(ctx);
     this.post = g();
     this.post.channelCount = 2; this.post.channelCountMode = 'explicit';
     this.monitor = g();
     this.bus.connect(this.rack.input);
-    this.rack.output.connect(this.master).connect(this.limiter).connect(this.limiterTrim);
-    const [ceilingIn, ceilingOut] = softCeiling(ctx);
-    this.limiterTrim.connect(ceilingIn); ceilingOut.connect(this.post);
+    this.rack.output.connect(this.master).connect(limiter);
+    limited.connect(this.post);
     this.post.connect(this.monitor).connect(ctx.destination);
     const split = ctx.createChannelSplitter(2);
     this.meters = [ctx.createAnalyser(), ctx.createAnalyser()];
@@ -299,14 +305,34 @@ class Engine extends EventTarget {
     const s = this.settings, game = this.game;
     return inputs.find((d) => d.deviceId === s.micDevice) ?? (game?.realMic && inputs.find((d) => d.label.startsWith(game.realMic))) ?? inputs[0];
   }
-  /** Records the real microphone for a new sound, apart from everything games hear. */
-  async startRecording({ filters = false } = {}) {
+  /** Opens the real microphone, apart from everything games hear. */
+  async openMic() {
     this.resume();
-    const s = this.settings, ctx = this.ctx, mic = this.chooseMic((await this.devices()).inputs);
+    const s = this.settings, mic = this.chooseMic((await this.devices()).inputs);
     if (!mic) throw new Error('No microphone was found. Plug one in, or check that Windows allows desktop apps to use it.');
-    let stream;
-    try { stream = await navigator.mediaDevices.getUserMedia({ audio: { deviceId: { exact: mic.deviceId }, noiseSuppression: s.micNoise, echoCancellation: s.micEcho, autoGainControl: s.micAgc } }); }
+    try { return { label: mic.label.replace(/ \([0-9a-f]{4}:[0-9a-f]{4}\)$/, ''), stream: await navigator.mediaDevices.getUserMedia({ audio: { deviceId: { exact: mic.deviceId }, noiseSuppression: s.micNoise, echoCancellation: s.micEcho, autoGainControl: s.micAgc } }) }; }
     catch { throw new Error('The microphone could not be opened. Check that Windows allows desktop apps to use it.'); }
+  }
+  /** Passes on every sample the microphone hears. `onblock` gets the frame it arrived at and its channels. */
+  async capture(onblock, onlost) {
+    const { stream, label } = await this.openMic(), ctx = this.ctx, src = ctx.createMediaStreamSource(stream), track = stream.getAudioTracks()[0];
+    const node = new AudioWorkletNode(ctx, 'sb-capture', { numberOfOutputs: 0 });
+    node.port.onmessage = (e) => onblock(e.data);
+    track.onended = onlost;
+    src.connect(node);
+    return {
+      label, latency: track.getSettings().latency || 0.01,
+      async stop() {
+        track.onended = null;
+        node.port.postMessage('stop');
+        await new Promise((r) => setTimeout(r, 60)); // the last block is still on its way
+        stream.getTracks().forEach((t) => t.stop()); src.disconnect();
+      },
+    };
+  }
+  /** Records a new sound for the board. */
+  async startRecording({ filters = false } = {}) {
+    const { stream, label } = await this.openMic(), s = this.settings, ctx = this.ctx;
     const src = ctx.createMediaStreamSource(stream), an = ctx.createAnalyser(), dest = ctx.createMediaStreamDestination(), parts = [];
     an.fftSize = 1024;
     const rack = filters ? new Rack(ctx, s.micFx) : null, level = filters ? worklet(ctx, 'sb-level') : null;
@@ -319,7 +345,7 @@ class Engine extends EventTarget {
     rec.start();
     const close = () => { stream.getTracks().forEach((t) => t.stop()); src.disconnect(); level?.port.postMessage('stop'); level?.disconnect(); rack?.dispose(); };
     return {
-      label: mic.label.replace(/ \([0-9a-f]{4}:[0-9a-f]{4}\)$/, ''),
+      label,
       level: () => this.peak(an),
       cancel() { if (rec.state !== 'inactive') rec.stop(); close(); },
       async stop() {

@@ -1,12 +1,11 @@
 // Automatic backups. The files live in electron/backups.js; this decides when to make one and what goes in.
-import { commit, files, replaceState, store } from './state.js';
+import { commit, files, filesUsed, replaceState, store } from './state.js';
 import { clone } from './util.js';
 
-const usedIds = (s) => [...new Set(s.profiles.flatMap((p) => p.pads.flatMap((x) => [x.fileId, x.image])).filter(Boolean))];
 const soundCount = (s) => s.profiles.reduce((n, p) => n + p.pads.length, 0);
-export const hasSounds = () => soundCount(store.s) > 0;
+export const hasSounds = () => filesUsed(store.s).length > 0;
 async function fingerprint(s) {
-  const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify([s.profiles, s.configs, s.presets])));
+  const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify([s.profiles, s.configs, s.presets, s.mixes])));
   return [...new Uint8Array(bytes)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 let last = 0, working = null;
@@ -16,7 +15,7 @@ export function backUp(reason, { force = false } = {}) {
     if (!window.desktop || !hasSounds()) return false; // an empty board must never push out good backups
     const state = clone(store.s), print = await fingerprint(state);
     if (!force && print === store.s.app.backedUp) return false;
-    const ids = usedIds(state), missing = new Set(await desktop.backup.missing(ids)), list = [];
+    const ids = filesUsed(state), missing = new Set(await desktop.backup.missing(ids)), list = [];
     for (const id of ids) {
       const f = await files.get(id);
       if (!f) continue;

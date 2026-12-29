@@ -5,19 +5,20 @@ import { COLORS, commit, setSetting, store } from '../state.js';
 import { formatTime } from '../util.js';
 import { askName, button, h, icon, iconButton, menu, pickFiles, select, toast } from './components.js';
 import { recordDialog, speakDialog } from './add.js';
+import { openInStudio } from './studio.js';
 import { backupLabel, hasSounds, restoreAuto } from '../backup.js';
 import { picture, symbol } from './look.js';
 import { flip, keepFocus, still } from './motion.js';
 
 const AUDIO = 'audio/*,video/*,.mkv,.mov,.mp3,.wav,.ogg,.oga,.opus,.flac,.m4a,.aac,.weba';
 export const pickSounds = async () => addFiles(await pickFiles(AUDIO, true));
-const addMenu = (e) => menu(e.currentTarget, [['Choose sounds or videos', pickSounds], ['Record a sound', recordDialog], ...(window.desktop ? [['Type something to say', speakDialog]] : [])]);
+const addMenu = (e) => menu(e.currentTarget, [['Choose sounds or videos', pickSounds], ['Record a sound', recordDialog], ...(window.desktop ? [['Type something to say', () => speakDialog()]] : [])]);
 
 export function padMenu(pad, at) {
   const others = store.s.profiles.filter((p) => p !== store.profile);
   const busy = (job, fail) => job.catch(() => toast(fail, { bad: true }));
   menu(at, [
-    ['Edit sound', () => edit(pad.id)], ['Duplicate', () => duplicatePad(pad)], ['Replace audio file', async () => { const [f] = await pickFiles(AUDIO); if (f) swapAudio(pad, f); }],
+    ['Edit sound', () => edit(pad.id)], ['Open in Studio', () => openInStudio(pad)], ['Duplicate', () => duplicatePad(pad)], ['Replace audio file', async () => { const [f] = await pickFiles(AUDIO); if (f) swapAudio(pad, f); }],
     ['Copy effects', () => copyEffects(pad)], ...(ui.copied ? [['Paste effects', () => pasteEffects([pad])]] : []), null,
     ['Export as WAV', () => busy(exportPad(pad), 'The export failed.')], ['Save mix as new sound', () => busy(bakePad(pad), 'The mix could not be saved.')],
     ...(others.length ? [null, ...others.slice(0, 6).flatMap((p) => [[`Copy to ${p.name}`, () => sendPads([pad], p, false)], [`Move to ${p.name}`, () => sendPads([pad], p, true)]])] : []),
