@@ -4,6 +4,16 @@ What people using the app will notice. Versions follow [Semantic Versioning](htt
 
 ## [Unreleased]
 
+## [1.6.2] - 2026-12-29
+
+### Added
+
+- **Search memes:** find sounds on SoundButtons, Instantsfun and SoundBible, hear them, and add them without leaving the app.
+
+### Removed
+
+- **Load starter sounds.** Ones already on a board stay there.
+
 ## [1.6.1] - 2026-12-29
 
 First public release.
@@ -40,7 +50,8 @@ First public release.
 
 The oldest version whose source was kept: boards, profiles and configs, the sound editor and its effects, Game mic, the voice changer, themes and undo.
 
-[Unreleased]: https://github.com/LavaIsRequired/soundboard/compare/v1.6.1...HEAD
+[Unreleased]: https://github.com/LavaIsRequired/soundboard/compare/v1.6.2...HEAD
+[1.6.2]: https://github.com/LavaIsRequired/soundboard/compare/v1.6.1...v1.6.2
 [1.6.1]: https://github.com/LavaIsRequired/soundboard/compare/v1.6.0...v1.6.1
 [1.6.0]: https://github.com/LavaIsRequired/soundboard/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/LavaIsRequired/soundboard/compare/v1.4.1...v1.5.0

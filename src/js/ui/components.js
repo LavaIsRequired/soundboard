@@ -25,7 +25,7 @@ const ICONS = {
   volume: 'M4 9v6h4l5 4V5L8 9zM16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11', muted: 'M4 9v6h4l5 4V5L8 9zM17 9l5 6M22 9l-5 6', search: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM16 16l5 5', check: 'M5 12.5l4.5 4.5L19 7.5', select: 'M4 12a8 8 0 1 0 16 0 8 8 0 1 0-16 0M8.5 12l2.5 2.5 4.5-5', drop: 'M12 4s6 6.4 6 10.5a6 6 0 0 1-12 0C6 10.4 12 4 12 4z',
   speech: 'M4 5h16v11H11l-4 4v-4H4zM8 9h8M8 12h5', warn: 'M12 4l9 16H3zM12 10v4M12 17h.01',
   undo: 'M9 5L4 10l5 5M4 10h10a6 6 0 0 1 0 12h-3', redo: 'M15 5l5 5-5 5M20 10H10a6 6 0 0 0 0 12h3', earlier: 'M12 20V5M6 11l6-6 6 6', later: 'M12 4v15M6 13l6 6 6-6',
-  minus: 'M5 12h14', fit: 'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5', image: 'M4 5h16v14H4zM8 10h.01M4 17l5-4 3 2 4-4 4 4', trash: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13', move: 'M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3',
+  link: 'M14 4h6v6M20 4l-9 9M18 14v6H4V6h6', minus: 'M5 12h14', fit: 'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5', image: 'M4 5h16v14H4zM8 10h.01M4 17l5-4 3 2 4-4 4 4', trash: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13', move: 'M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3',
 };
 export function icon(name) {
   const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), p = document.createElementNS(s.namespaceURI, 'path');

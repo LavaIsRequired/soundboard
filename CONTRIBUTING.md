@@ -29,6 +29,7 @@ A copy run from source uses the same data folder as an installed one. To keep yo
 | `src/js/ui/components.js`, `motion.js` | Drop-downs, sliders, dialogs, tooltips and animations |
 | `src/js/ui/fxview.js`, `look.js` | Live effect graphs, pad symbols and pictures |
 | `src/js/ui/add.js`, `electron/speech.js` | Recording, and typing something to say |
+| `src/js/ui/memes.js`, `electron/memes.js` | Searching meme sites, and what each site needs |
 | `src/js/hearing.js` | The “Will they hear me?” check |
 | `src/js/voice-shape.js`, `shape-worklet.js` | Optional voice shaping for games with strict noise filters |
 | `src/js/backup.js`, `electron/backups.js` | Automatic backups |

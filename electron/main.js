@@ -5,6 +5,7 @@ const { pathToFileURL } = require('node:url');
 const gameMic = require('./game-mic');
 const backups = require('./backups');
 const keys = require('./keys');
+const memes = require('./memes');
 const speech = require('./speech');
 const updater = require('./updater');
 
@@ -141,6 +142,10 @@ else {
     handle('backup:save', backups.save);
     handle('backup:erase', backups.erase);
     handle('backup:open', backups.open);
+    handle('memes:sites', memes.sites);
+    handle('memes:search', memes.search);
+    handle('memes:get', memes.get);
+    handle('memes:open', memes.open);
     handle('speech:voices', speech.listVoices);
     handle('speech:speak', speech.speak);
     createWindow();

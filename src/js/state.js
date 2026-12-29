@@ -82,7 +82,7 @@ function normalizeState(r = {}) {
     mixes, activeMix: mixes.some((x) => x.id === r.activeMix) ? r.activeMix : mixes[0]?.id ?? '',
     activeProfile: profiles.some((x) => x.id === r.activeProfile) ? r.activeProfile : profiles[0].id,
     activeConfig: configs.some((x) => x.id === r.activeConfig) ? r.activeConfig : configs[0].id,
-    app: { gameMic: !!r.app?.gameMic, gameMicHidden: !!r.app?.gameMicHidden, ignoredVersion: str(r.app?.ignoredVersion, '', 20), alwaysOnTop: !!r.app?.alwaysOnTop, closeToTray: !!r.app?.closeToTray, launchAtLogin: !!r.app?.launchAtLogin, backedUp: str(r.app?.backedUp, '', 64), voice: str(r.app?.voice, '', 200), editorWidth: Math.round(num(r.app?.editorWidth, 340, 900, 440)) },
+    app: { gameMic: !!r.app?.gameMic, gameMicHidden: !!r.app?.gameMicHidden, ignoredVersion: str(r.app?.ignoredVersion, '', 20), alwaysOnTop: !!r.app?.alwaysOnTop, closeToTray: !!r.app?.closeToTray, launchAtLogin: !!r.app?.launchAtLogin, backedUp: str(r.app?.backedUp, '', 64), voice: str(r.app?.voice, '', 200), memeSite: str(r.app?.memeSite, '', 40), editorWidth: Math.round(num(r.app?.editorWidth, 340, 900, 440)) },
   };
 }
 

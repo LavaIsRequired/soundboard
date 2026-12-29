@@ -12,6 +12,7 @@ contextBridge.exposeInMainWorld('desktop', {
     save: call('backup:save'), erase: call('backup:erase'), open: call('backup:open'),
   },
   speech: { voices: call('speech:voices'), speak: call('speech:speak') },
+  memes: { sites: call('memes:sites'), search: call('memes:search'), get: call('memes:get'), open: call('memes:open') },
   gameMic: {
     status: call('gamemic:status'), enable: call('gamemic:enable'), disable: call('gamemic:disable'), keep: call('gamemic:keep'),
     install: call('gamemic:install'), openDriverPage: call('gamemic:page'),

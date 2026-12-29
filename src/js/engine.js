@@ -357,11 +357,11 @@ class Engine extends EventTarget {
       },
     };
   }
-  /** Plays on your own speakers only. Returns a function that stops it. */
-  preview(buffer, onend) {
+  /** Plays on your own speakers only, at an even loudness if asked. Returns a function that stops it. */
+  preview(buffer, onend, level = false) {
     this.resume();
     const src = this.ctx.createBufferSource(), g = this.ctx.createGain();
-    g.gain.value = volToGain(this.settings.monitorVolume);
+    g.gain.value = volToGain(this.settings.monitorVolume) * (level ? normalizeGain({ trimStart: 0, trimEnd: null }, buffer) : 1);
     src.buffer = buffer;
     src.connect(g).connect(this.ctx.destination);
     src.onended = () => { g.disconnect(); onend?.(); };

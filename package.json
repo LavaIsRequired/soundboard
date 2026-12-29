@@ -1,7 +1,7 @@
 {
   "name": "soundboard",
   "productName": "Soundboard",
-  "version": "1.6.1",
+  "version": "1.6.2",
   "description": "A free, open-source soundboard for Windows",
   "license": "GPL-3.0-only",
   "homepage": "https://github.com/LavaIsRequired/soundboard",

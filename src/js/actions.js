@@ -2,7 +2,6 @@
 import { engine, encodeWav, renderPad } from './engine.js';
 import { fromEvent, isGlobalSafe, toAccelerator } from './hotkeys.js';
 import { addBuffer, addSound, commit, getBuffer, on, replaceAudio, setSetting, store, TooLong, warmUp } from './state.js';
-import { starterBuffers } from './starter.js';
 import { clone, count, download, safeFileName, uid } from './util.js';
 import { asOne, redo, undo } from './history.js';
 import { finishTake, player } from './studio.js';
@@ -43,10 +42,6 @@ export async function addFiles(list) {
   if (added) toast(`Added ${count(added, 'sound')}.`);
   if (failed.length) toast(`Couldn’t read ${failed.join(', ')}. ${READS}`, { bad: true });
   if (long.length) toast(`${long.join(', ')} is longer than 20 minutes. Cut out the part you want first.`, { bad: true });
-}
-export async function addStarters() {
-  await asOne(async () => { for (const { name, icon, buffer } of starterBuffers(engine.ctx)) await addBuffer(buffer, name, { icon }); });
-  commit('board');
 }
 
 export function duplicatePad(pad) {

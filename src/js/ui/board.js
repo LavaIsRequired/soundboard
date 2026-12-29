@@ -1,9 +1,10 @@
-import { addFiles, addStarters, bakePad, changePads, copyEffects, deletePad, deletePads, duplicatePad, edit, exportPad, go, pasteEffects, release, sendPads, swapAudio, trigger, ui, visiblePads } from '../actions.js';
+import { addFiles, bakePad, changePads, copyEffects, deletePad, deletePads, duplicatePad, edit, exportPad, go, pasteEffects, release, sendPads, swapAudio, trigger, ui, visiblePads } from '../actions.js';
 import { engine, trimRange } from '../engine.js';
 import { gameMic, turnOn } from '../gamemic.js';
 import { COLORS, commit, setSetting, store } from '../state.js';
 import { formatTime } from '../util.js';
 import { askName, button, h, icon, iconButton, menu, pickFiles, select, toast } from './components.js';
+import { memeDialog } from './memes.js';
 import { recordDialog, speakDialog } from './add.js';
 import { openInStudio } from './studio.js';
 import { backupLabel, hasSounds, restoreAuto } from '../backup.js';
@@ -12,7 +13,7 @@ import { flip, keepFocus, still } from './motion.js';
 
 const AUDIO = 'audio/*,video/*,.mkv,.mov,.mp3,.wav,.ogg,.oga,.opus,.flac,.m4a,.aac,.weba';
 export const pickSounds = async () => addFiles(await pickFiles(AUDIO, true));
-const addMenu = (e) => menu(e.currentTarget, [['Choose sounds or videos', pickSounds], ['Record a sound', recordDialog], ...(window.desktop ? [['Type something to say', () => speakDialog()]] : [])]);
+const addMenu = (e) => menu(e.currentTarget, [...(window.desktop ? [['Search memes', memeDialog]] : []), ['Choose sounds or videos', pickSounds], ['Record a sound', recordDialog], ...(window.desktop ? [['Type something to say', () => speakDialog()]] : [])]);
 
 export function padMenu(pad, at) {
   const others = store.s.profiles.filter((p) => p !== store.profile);
@@ -116,13 +117,13 @@ export function boardPage() {
   const search = h('input', { type: 'search', placeholder: 'Search', 'aria-label': 'Search sounds', title: 'Ctrl+F', value: ui.search, oninput: (e) => { ui.search = e.target.value; draw(); }, onkeydown: (e) => { if (e.key === 'Enter') { const p = visiblePads()[0]; if (p && ui.search) trigger(p); } else if (e.key === 'Escape' && ui.search) { e.preventDefault(); ui.search = search.value = ''; draw(); } } });
   const arrange = button('Arrange', () => { ui.arrange = !ui.arrange; ui.selecting = null; if (ui.arrange && store.settings.sort !== 'manual') setSetting('sort', 'manual'); draw(); }, { kind: 'tool', ico: 'move', 'aria-label': 'Arrange', title: 'Drag sounds into a new order' });
   const choose = button('Select', () => { ui.selecting = ui.selecting ? null : new Set(); ui.arrange = false; commit('selection'); }, { kind: 'tool', ico: 'select', 'aria-label': 'Select', title: 'Change several sounds at once' });
-  const title = h('h1');
+  const title = h('h1'), addBtn = button('Add sounds', addMenu, { kind: 'primary', ico: 'plus', 'aria-haspopup': 'menu' });
   const sortBox = h('span');
   const SORTS = [['manual', 'My order'], ['name', 'By name'], ['length', 'By length']];
   let shownSort = null;
   const banner = h('div');
   const root = h('div', { class: 'page board' },
-    h('div', { class: 'toolbar' }, title, h('div', { class: 'search' }, icon('search'), search), sortBox, arrange, choose, button('Add sounds', addMenu, { kind: 'primary', ico: 'plus', 'aria-haspopup': 'menu' })), banner, filters, grid);
+    h('div', { class: 'toolbar' }, title, h('div', { class: 'search' }, icon('search'), search), sortBox, arrange, choose, addBtn), banner, filters, grid);
   const draw = () => keepFocus(root, () => flip(grid, 'data-pad', render));
   /** Finds the column count that gives the biggest pads without scrolling, and the widest rows among equals. */
   function fit() {
@@ -152,10 +153,11 @@ export function boardPage() {
     filters.replaceChildren(...(groups.length ? [chip('', 'All'), ...groups.map((g) => chip(g, g))] : []));
     const offer = all.length && gameMic.state === 'off' && !store.s.app.gameMicHidden;
     banner.replaceChildren(...(ui.selecting ? [selectionBar()] : offer ? [h('div', { class: 'banner' }, icon('mic'), h('p', { class: 'grow' }, 'Play these sounds in games and voice chat through your microphone.'), button('Turn on Game mic', () => { go('gamemic'); turnOn(); }, { kind: 'primary' }), iconButton('close', 'Hide this', () => { store.s.app.gameMicHidden = true; commit('board'); }))] : []));
+    addBtn.classList.toggle('primary', !!all.length); // an empty board has its own main button
     const list = visiblePads();
     if (list.length) grid.replaceChildren(...list.map(padView));
     else if (all.length) grid.replaceChildren(h('div', { class: 'empty' }, h('h2', {}, 'No sounds match'), h('p', {}, 'Try another word, or clear the filter.'), button('Show all sounds', () => { ui.search = search.value = ''; ui.group = ''; draw(); })));
-    else grid.replaceChildren(h('div', { class: 'empty' }, h('h2', {}, 'This board is empty'), h('p', {}, 'Drop audio files anywhere in this window, or choose them. Most audio files work, and so do videos.'), h('div', { class: 'row' }, button('Choose files', pickSounds, { kind: 'primary', ico: 'plus' }), button('Record', recordDialog, { ico: 'mic' }), button('Load starter sounds', addStarters), rescue())));
+    else grid.replaceChildren(h('div', { class: 'empty' }, h('h2', {}, 'This board is empty'), h('p', {}, `${window.desktop ? 'Search meme sites, or drop' : 'Drop'} audio files anywhere in this window. Most audio files work, and so do videos.`), h('div', { class: 'row' }, ...(window.desktop ? [button('Search memes', memeDialog, { kind: 'primary', ico: 'search' })] : []), button('Choose files', pickSounds, { kind: window.desktop ? '' : 'primary', ico: 'plus' }), button('Record', recordDialog, { ico: 'mic' }), rescue())));
     fit();
     markPlaying();
   }

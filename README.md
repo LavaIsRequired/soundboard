@@ -24,6 +24,7 @@ No account, no ads, no paid tier and nothing locked.
 - **Edits every sound.** Trim, fade, reverse, change speed, and stack 19 effects such as bass boost, echo, pitch shift, robot and warp, with graphs that show what each one does.
 - **Changes your voice** live, from a deep voice to a walkie-talkie.
 - **Builds new sounds in the Studio.** Layer, cut and crossfade clips on several tracks, draw volume curves, snap to a beat, record, and save the result as a pad.
+- **Finds meme sounds.** Search three sound sites, listen, and add what you like, all inside the app.
 - **Takes sound from anywhere.** Audio files, videos, your microphone, or typed text read aloud.
 - **Stays out of the way.** Hotkeys work inside games, and profiles and configs switch everything at once.
 - **Looks after your work.** Undo, automatic backups, and signed updates that install themselves.
@@ -48,7 +49,7 @@ Press F1 in the app for keyboard shortcuts. The Studio page has its own list.
 
 Sounds and settings live in `%APPDATA%\Soundboard` on your computer, and automatic backups are in its `Backups` folder. To move to another computer, use **Settings, Data, Save backup**.
 
-There is no tracking. The app goes online for two things: checking this repository for updates, and downloading the [VB-CABLE](https://vb-audio.com/Cable/) virtual microphone from its maker, only if you ask it to. VB-CABLE is a separate product with its own license.
+There is no tracking. The app goes online for three things: checking this repository for updates, searching the sound site you pick when you open **Search memes**, and downloading the [VB-CABLE](https://vb-audio.com/Cable/) virtual microphone from its maker, only if you ask it to. VB-CABLE is a separate product with its own license.
 
 ## Build it yourself
 
