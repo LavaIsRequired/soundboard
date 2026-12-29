@@ -1,0 +1,65 @@
+{
+  "name": "soundboard",
+  "productName": "Soundboard",
+  "version": "1.4.1",
+  "description": "Soundboard",
+  "main": "electron/main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "web": "node scripts/serve.mjs",
+    "icon": "electron scripts/make-icon.cjs",
+    "build": "node scripts/build.mjs"
+  },
+  "devDependencies": {
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "local.soundboard.app",
+    "productName": "Soundboard",
+    "icon": "build/icon.ico",
+    "asar": true,
+    "asarUnpack": [
+      "electron/audio-devices.ps1"
+    ],
+    "files": [
+      "electron/**",
+      "src/**",
+      "build/icon.png",
+      "package.json"
+    ],
+    "directories": {
+      "output": "out"
+    },
+    "electronLanguages": [
+      "en-US"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "portable": {
+      "artifactName": "Soundboard.exe",
+      "unpackDirName": true,
+      "splashImage": "build/splash.bmp"
+    },
+    "publish": null,
+    "electronFuses": {
+      "runAsNode": false,
+      "enableNodeOptionsEnvironmentVariable": false,
+      "enableNodeCliInspectArguments": false,
+      "onlyLoadAppFromAsar": true
+    }
+  },
+  "author": "Soundboard",
+  "dependencies": {
+    "koffi": "3.6.0"
+  }
+}
