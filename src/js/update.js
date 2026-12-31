@@ -2,6 +2,7 @@
 import { commit, store } from './state.js';
 import { button, h, toast } from './ui/components.js';
 import { enter, leave } from './ui/motion.js';
+import { reason } from './util.js';
 
 export const update = { current: '', latest: null, problem: '', online: false, kind: '' };
 let card = null;
@@ -14,7 +15,7 @@ export async function installUpdate(btn) {
   catch (e) {
     btn.disabled = false;
     btn.textContent = was;
-    toast(e.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, ''), { bad: true });
+    toast(reason(e), { bad: true });
   }
 }
 function prompt() {

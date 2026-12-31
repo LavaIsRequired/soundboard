@@ -17,19 +17,26 @@ export const count = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 export function formatTime(s) {
   if (!Number.isFinite(s)) return '0.0s';
-  if (s < 60) return `${s.toFixed(1)}s`;
-  return `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+  if (s < 59.95) return `${s.toFixed(1)}s`; // from there it would read "60.0s"
+  s = Math.max(60, s);
+  const two = (n) => String(Math.floor(n)).padStart(2, '0');
+  return s < 3600 ? `${Math.floor(s / 60)}:${two(s % 60)}` : `${Math.floor(s / 3600)}:${two((s / 60) % 60)}:${two(s % 60)}`;
 }
 
+/** "Bruh" becomes "Bruh copy", however long the name is. */
+export const copyName = (name, most = 40) => `${name.slice(0, most - 5).trimEnd()} copy`;
+/** What went wrong, without the wording browsers and Electron put around it. */
+export const reason = (e) => (e.name === 'EncodingError' ? 'That sound can’t be played.' : e.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, ''));
+
 export function formatBytes(n) {
-  if (n < 1024 * 1024) return `${Math.max(0, Math.round(n / 1024))} KB`;
-  if (n < 1024 ** 3) return `${(n / 1024 / 1024).toFixed(1)} MB`;
+  if (n < 1023.5 * 1024) return `${Math.max(0, Math.round(n / 1024))} KB`;
+  if (n < 1023.95 * 1024 ** 2) return `${(n / 1024 / 1024).toFixed(1)} MB`;
   return `${(n / 1024 ** 3).toFixed(2)} GB`;
 }
 
 export function formatValue(v, unit = '') {
   if (unit === '%') return `${Math.round(v * 100)}%`;
-  if (unit === 'Hz') return v >= 1000 ? `${(v / 1000).toFixed(1)} kHz` : `${v < 1 ? v.toFixed(2) : v < 10 ? v.toFixed(1) : Math.round(v)} Hz`;
+  if (unit === 'Hz') return v >= 999.5 ? `${(v / 1000).toFixed(1)} kHz` : `${v < 1 ? v.toFixed(2) : v < 10 ? v.toFixed(1) : Math.round(v)} Hz`;
   if (unit === 'dB') return `${v > 0 ? '+' : ''}${Number(v.toFixed(1))} dB`;
   if (unit === 'dB less') return `${Number(v.toFixed(1))} dB`; // an amount, not a level: no plus sign
   if (unit === 'clock') { const n = Math.round(v * 1000); return `${Math.floor(n / 60000)}:${String(Math.floor(n / 1000) % 60).padStart(2, '0')}.${String(n % 1000).padStart(3, '0')}`; }

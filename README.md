@@ -30,9 +30,9 @@ No account, no ads, no paid tier and nothing locked.
 - **Looks after your work.** Undo, automatic backups, and signed updates that install themselves.
 - **Fits you.** Six themes including high contrast, full keyboard use, adjustable text size and motion.
 
-| The editor | The Studio |
-| --- | --- |
-| ![Editing a sound](docs/images/effects.png) | ![Mixing clips on three tracks](docs/images/studio.png) |
+| The editor | The Studio | Meme search |
+| --- | --- | --- |
+| ![Editing a sound](docs/images/effects.png) | ![Mixing clips on three tracks](docs/images/studio.png) | ![Search results from a sound site](docs/images/memes.png) |
 
 ## Install
 

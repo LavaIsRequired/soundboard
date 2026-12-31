@@ -21,3 +21,9 @@ test('files used by boards and by the Studio are both kept', async () => {
   const state = { profiles: [{ pads: [{ fileId: 'a', image: 'pic' }, { fileId: 'a' }] }], mixes: [{ tracks: [{ clips: [{ fileId: 'b' }] }] }] };
   assert.deepEqual(filesUsed(state).sort(), ['a', 'b', 'pic']);
 });
+
+test('a profile never points at a config that is gone', async () => {
+  const { normalizeState } = await page('state.js');
+  const s = normalizeState({ profiles: [{ name: 'A', configId: 'gone' }, { name: 'B', configId: 'kept' }], configs: [{ id: 'kept', name: 'K' }] });
+  assert.deepEqual(s.profiles.map((p) => p.configId), [null, 'kept']);
+});

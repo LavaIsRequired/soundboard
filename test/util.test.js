@@ -17,3 +17,9 @@ test('file names lose the characters Windows forbids', async () => {
   const { safeFileName } = await page('util.js');
   assert.doesNotMatch(safeFileName('a<b>c:d"e/f\\g|h?i*j'), /[<>:"/\\|?*]/);
 });
+
+test('rounding never shows a full minute, second or megabyte as the smaller unit', async () => {
+  const { formatBytes, formatTime } = await page('util.js');
+  assert.deepEqual([59.9, 59.97, 60].map(formatTime), ['59.9s', '1:00', '1:00']);
+  assert.deepEqual([1023.99 * 1024, 1023.99 * 1024 ** 2].map(formatBytes), ['1.0 MB', '1.00 GB']);
+});

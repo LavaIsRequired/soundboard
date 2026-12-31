@@ -154,6 +154,7 @@ class Engine extends EventTarget {
   comp = 1;
 
   async init(latency) {
+    this.latency = latency;
     const ctx = (this.ctx = new AudioContext({ latencyHint: latency }));
     await ctx.audioWorklet.addModule(WORKLETS);
     const g = (v = 1) => { const n = ctx.createGain(); n.gain.value = v; return n; };
@@ -249,7 +250,6 @@ class Engine extends EventTarget {
       if (speed) v.schedule();
     }
   }
-  setDry(id, dry) { for (const v of this.voices) if (v.pad.id === id) v.rack.sync(dry ? [] : v.pad.effects); }
 
   /** Reopens the second output and the microphone from scratch. Safe to call at any time. */
   recover() {

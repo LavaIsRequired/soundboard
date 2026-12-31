@@ -2,12 +2,12 @@
 import { asOne } from '../history.js';
 import { engine } from '../engine.js';
 import { addSound, commit, store } from '../state.js';
-import { count, formatTime } from '../util.js';
+import { count, formatTime, reason } from '../util.js';
 import { button, dialog, h, icon, iconButton, select } from './components.js';
 
-const clean = (e) => (e.name === 'EncodingError' ? 'That sound can’t be played.' : e.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, ''));
 
-export async function memeDialog() {
+/** Adds to the board, or hands the sound to `take`, which returns where it went. */
+export async function memeDialog(take) {
   const sites = await desktop.memes.sites(), names = Object.fromEntries(sites), saved = store.s.app.memeSite, got = new Map(), added = new Set();
   let site = names[saved] ? saved : sites[0][0], run = 0, timer = 0, playing = null, over = false;
   const status = h('p', { class: 'dim meme-status', role: 'status' }), list = h('ul', { class: 'pick-list meme-list', 'aria-label': 'Sounds' });
@@ -44,23 +44,23 @@ export async function memeDialog() {
         time.textContent = formatTime(buffer.duration);
         if (playing !== me || over) return;
         me.stop = engine.preview(buffer, () => { if (playing === me) { playing = null; show(false); } }, true);
-      } catch (e) { if (playing === me) { hush(); say(clean(e), true); } }
+      } catch (e) { if (playing === me) { hush(); say(reason(e), true); } }
     }, { title: 'Play' });
     const add = button(added.has(r.id) ? 'Added' : 'Add', async () => {
       if (added.has(r.id) || add.getAttribute('aria-busy')) return;
       add.setAttribute('aria-busy', 'true'); add.textContent = 'Adding…';
       try {
         const { blob } = await fetchSound(r);
-        await asOne(() => addSound(blob, r.title));
-        commit('board');
+        const where = take ? await take(blob, r.title) : store.profile.name;
+        if (!take) { await asOne(() => addSound(blob, r.title)); commit('board'); }
         added.add(r.id); add.textContent = 'Added'; add.setAttribute('aria-disabled', 'true');
-        say(`Added “${r.title}” to ${store.profile.name}.`);
-      } catch (e) { add.textContent = 'Add'; say(clean(e), true); }
+        say(`Added “${r.title}” to ${where}.`);
+      } catch (e) { add.textContent = 'Add'; say(reason(e), true); }
       add.removeAttribute('aria-busy');
     }, { kind: 'small', 'aria-label': `Add ${r.title}` });
     if (added.has(r.id)) add.setAttribute('aria-disabled', 'true');
     return h('li', { class: 'meme' }, play, h('div', { class: 'grow' }, h('span', { class: 'label', title: r.title }, r.title), r.by && h('small', { class: 'dim', title: r.by }, r.by)), time,
-      iconButton('link', `Open ${r.title} on ${names[site]}`, () => desktop.memes.open(r.id).catch((e) => say(clean(e), true)), { title: 'Open its page in your browser' }), add);
+      iconButton('link', `Open ${r.title} on ${names[site]}`, () => desktop.memes.open(r.id).catch((e) => say(reason(e), true)), { title: 'Open its page in your browser' }), add);
   }
   async function look() {
     clearTimeout(timer);
@@ -72,12 +72,12 @@ export async function memeDialog() {
       hush();
       list.replaceChildren(...all.map(row)); list.scrollTop = 0;
       say(all.length ? (words ? `${count(all.length, 'sound')} from ${name}` : `Popular on ${name}`) : `${name} has nothing for “${words}”. Try other words, or another site.`);
-    } catch (e) { if (me !== run || over) return; hush(); list.replaceChildren(); say(clean(e), true); }
+    } catch (e) { if (me !== run || over) return; hush(); list.replaceChildren(); say(reason(e), true); }
     list.removeAttribute('aria-busy');
   }
   const body = h('div', { class: 'stack memes' },
     h('div', { class: 'row pick-top' }, h('div', { class: 'search' }, icon('search'), find), select('Site', site, sites, (v) => { site = v; store.s.app.memeSite = v; look(); })),
     status, list, h('small', { class: 'dim' }, 'These sounds were shared by other people. Check who owns one before you earn money from it.'));
-  await dialog('Search memes', body, 'Done', false, null, () => { find.focus(); look(); });
+  await dialog('Search memes', body, 'Done', false, null, { ready: () => { find.focus(); look(); } });
   over = true; clearTimeout(timer); hush();
 }

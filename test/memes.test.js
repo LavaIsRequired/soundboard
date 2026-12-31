@@ -75,3 +75,8 @@ test('trouble is explained in words', async () => {
   await assert.rejects(memes.search('soundbuttons', 'busy'), /isn’t answering/);
   await assert.rejects(memes.search('constructor', 'x'), /Unknown site/);
 });
+
+test('a missing search page isn’t blamed on a sound', async () => {
+  pages['https://soundbuttons.com/search/nowhere'] = () => answer('', { status: 404 });
+  await assert.rejects(memes.search('soundbuttons', 'nowhere'), (e) => !/that sound/.test(e.message));
+});

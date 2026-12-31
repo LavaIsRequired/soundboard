@@ -16,15 +16,23 @@ import { effectsPage, gameMicPage, libraryPage, newProfile, profileMenu, setting
 
 const $ = (id) => document.getElementById(id);
 const PAGES = { board: ['Board', 'board', boardPage], studio: ['Studio', 'studio', studioPage], effects: ['Effects', 'effects', effectsPage], gamemic: ['Game mic', 'mic', gameMicPage], library: ['Profiles and configs', 'library', libraryPage], settings: ['Settings', 'settings', settingsPage] };
-const narrow = matchMedia('(max-width: 1100px)');
+/** The room there really is, counting the interface size, which media queries don't. The style sheet uses these names. */
+const room = { narrow: false };
+function measureRoom() {
+  const z = store.settings.uiScale, w = innerWidth / z, tall = innerHeight / z, main = $('main').clientWidth / z, was = room.narrow, root = document.documentElement.classList;
+  room.narrow = w <= 1100;
+  for (const [name, on] of Object.entries({ narrow: room.narrow, tiny: w <= 760, short: tall <= 720, squat: tall <= 460 })) root.toggle(name, on);
+  root.toggle('main860', main <= 860); root.toggle('main700', main <= 700);
+  if (was !== room.narrow && $('rail').firstChild) drawRail();
+}
 let page = null, editor = null;
 
 const drawRail = () => keepFocus($('rail'), () => flip($('rail'), 'data-profile', renderRail));
 function renderRail() {
   $('rail').replaceChildren(
-    h('nav', { 'aria-label': 'Pages' }, Object.entries(PAGES).map(([k, [name, ico]]) => h('button', { type: 'button', title: narrow.matches ? name : null, 'aria-current': ui.page === k ? 'page' : null, onclick: () => go(k) }, icon(ico), h('span', { class: 'label' }, name), k === 'gamemic' && gameMic.state === 'on' && h('span', { class: 'live-dot', title: 'On' })))),
+    h('nav', { 'aria-label': 'Pages' }, Object.entries(PAGES).map(([k, [name, ico]]) => h('button', { type: 'button', title: room.narrow ? name : null, 'aria-current': ui.page === k ? 'page' : null, onclick: () => go(k) }, icon(ico), h('span', { class: 'label' }, name), k === 'gamemic' && gameMic.state === 'on' && h('span', { class: 'live-dot', title: 'On' })))),
     h('div', { class: 'rail-head' }, h('h2', {}, 'Profiles'), iconButton('plus', 'New profile', newProfile)),
-    h('div', { class: 'profiles' }, store.s.profiles.map((p) => h('button', { type: 'button', title: narrow.matches ? p.name : null, 'data-profile': p.id, oncontextmenu: (e) => { e.preventDefault(); profileMenu(p, { x: e.clientX, y: e.clientY }); }, 'aria-current': p === store.profile ? 'true' : null, onclick: () => { switchProfile(p.id); go('board'); } }, h('span', { class: 'dot', style: { '--c': p.color } }), h('span', { class: 'label' }, p.name), h('span', { class: 'count' }, p.pads.length)))),
+    h('div', { class: 'profiles' }, store.s.profiles.map((p) => h('button', { type: 'button', title: room.narrow ? p.name : null, 'data-profile': p.id, oncontextmenu: (e) => { e.preventDefault(); profileMenu(p, { x: e.clientX, y: e.clientY }); }, 'aria-current': p === store.profile ? 'true' : null, onclick: () => { switchProfile(p.id); go('board'); } }, h('span', { class: 'dot', style: { '--c': p.color } }), h('span', { class: 'label' }, p.name), h('span', { class: 'count' }, p.pads.length)))),
     h('label', { class: 'rail-config' }, h('small', {}, 'Config'), select('Config', store.s.activeConfig, store.s.configs.map((c) => [c.id, c.name]), switchConfig)));
 }
 function drawPage() { // the grid is measured once it is on the page
@@ -101,6 +109,12 @@ function tickMeters() {
 }
 
 // ---------- look ----------
+/** The text color that reads best on a color: the theme's own dark or white, or plain black when neither is clear enough. */
+function inkOn(color) {
+  const [r, g, b] = color.map((v) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4)), light = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  const white = 1.05 / (light + 0.05), dark = (light + 0.05) / 0.0573;
+  return Math.max(white, dark) < 4.5 ? '#000000' : dark > white ? '#1a1410' : '#ffffff';
+}
 const light = matchMedia('(prefers-color-scheme: light)');
 const LOOK = ['theme', 'accent', 'padStyle', 'padSize', 'padShape', 'padText', 'corners', 'uiScale', 'font', 'motion', 'toastTime'];
 const PADS = ['padSize', 'padShape', 'uiScale', 'waveStyle', 'sort', 'hotkeysEnabled'];
@@ -124,10 +138,11 @@ function applyLook() {
   const bright = r * 0.299 + g * 0.587 + b * 0.114;
   // Text and outlines use a shifted accent when the chosen one would be hard to see.
   const mark = root.dataset.theme === 'putty' ? 'color-mix(in oklab, var(--accent) 45%, #26241f)' : bright < 130 ? 'color-mix(in oklab, var(--accent) 50%, #fff)' : 'var(--accent)';
-  const vars = { '--accent': s.accent, '--mark': mark, '--on-accent': bright > 140 ? '#1a1410' : '#ffffff', '--display': FONTS[s.font], '--pad-text': `${s.padText}px`, '--pad': `${s.padSize}px`, '--radius': `${s.corners}px` };
+  const vars = { '--accent': s.accent, '--mark': mark, '--on-accent': inkOn([r, g, b]), '--display': FONTS[s.font], '--pad-text': `${s.padText}px`, '--pad': `${s.padSize}px`, '--radius': `${s.corners}px` };
   for (const [k, v] of Object.entries(vars)) root.style.setProperty(k, v);
   root.style.zoom = s.uiScale;
   root.style.setProperty('--zoom', s.uiScale);
+  measureRoom();
   // Drawn pictures don't follow the theme by themselves.
   editor?.restyle?.(); page?.restyle?.();
   const css = getComputedStyle(root);
@@ -183,15 +198,15 @@ async function start() {
   navigator.mediaDevices?.addEventListener('devicechange', () => { engine.applySettings(store.settings); commit('rebuild'); });
   light.addEventListener('change', applyLook);
   addEventListener('pointerdown', () => engine.resume(), true);
-  narrow.addEventListener('change', drawRail);
+  addEventListener('resize', measureRoom);
   addEventListener('editorwidth', () => page?.fit?.());
-  new ResizeObserver(() => requestAnimationFrame(() => page?.fit?.())).observe($('main'));
+  new ResizeObserver(() => { measureRoom(); requestAnimationFrame(() => page?.fit?.()); }).observe($('main'));
   addEventListener('keydown', (e) => {
     if (document.querySelector('dialog[open]')) return;
     if (e.key === 'F1') { e.preventDefault(); shortcutHelp(); }
     if (e.ctrlKey && !e.shiftKey && !e.altKey && e.code === 'KeyF') { e.preventDefault(); const box = document.querySelector('#main input[type=search]'); if (box) box.select(); else { go('board'); page.search.focus(); } }
   });
-  addEventListener('keydown', (e) => { if (e.key === 'Escape' && (ui.editing || ui.selecting) && !e.defaultPrevented && !document.querySelector('dialog[open]')) { if (ui.selecting) { ui.selecting = null; commit('selection'); } else { ui.editing = null; drawEditor(); } } });
+  addEventListener('keydown', (e) => { if (e.key === 'Escape' && (ui.editing || ui.selecting || ui.arrange) && !e.defaultPrevented && !document.querySelector('dialog[open]')) { if (ui.selecting || ui.arrange) { ui.selecting = null; ui.arrange = false; commit('selection'); } else { ui.editing = null; drawEditor(); } } });
   drawRail(); drawPage(); buildTransport(); dropFiles(); initTips(); initHotkeys();
   document.body.classList.add('ready');
   // One quiet ripple across the board when the app opens.

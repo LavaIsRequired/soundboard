@@ -37,21 +37,21 @@ const SITES = {
 const allowed = (site, address) => { try { const u = new URL(address); return u.protocol === 'https:' && !u.port && !u.username && site.hosts.includes(u.hostname); } catch { return false; } };
 const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
 /** One request at a time to each site, with a pause between them, so nobody's search is a burden or gets turned away. */
-function load(site, address, most) {
-  const job = (site.last ?? Promise.resolve()).then(() => loadNow(site, address, most));
+function load(site, address, most, gone) {
+  const job = (site.last ?? Promise.resolve()).then(() => loadNow(site, address, most, gone));
   const rest = () => wait(site.pause ?? PAUSE);
   site.last = job.then(rest, rest);
   return job;
 }
-async function loadNow(site, address, most, again = true) {
+async function loadNow(site, address, most, gone, again = true) {
   if (!allowed(site, address)) throw new Error(`${site.name} sent something unexpected.`);
   let res;
   try { res = await net.fetch(address, { credentials: 'omit', signal: AbortSignal.timeout(15000), headers: { 'User-Agent': `Soundboard/${app.getVersion()}` } }); } catch { throw new Error(`${site.name} can’t be reached. Check your connection, or try another site.`); }
   if ([429, 503].includes(res.status) && again) {
     const s = Number(res.headers.get('retry-after') ?? 2);
-    if (s <= 5) { res.body?.cancel().catch(() => {}); await wait(Math.max(1, s) * 1000); return loadNow(site, address, most, false); }
+    if (s <= 5) { res.body?.cancel().catch(() => {}); await wait(Math.max(1, s) * 1000); return loadNow(site, address, most, gone, false); }
   }
-  if (!res.ok) { res.body?.cancel().catch(() => {}); throw new Error(res.status === 404 ? `${site.name} no longer has that sound.` : `${site.name} isn’t answering right now. Try another site.`); }
+  if (!res.ok) { res.body?.cancel().catch(() => {}); throw new Error(res.status === 404 && gone ? gone : `${site.name} isn’t answering right now. Try another site.`); }
   if (!allowed(site, res.url || address)) { res.body?.cancel().catch(() => {}); throw new Error(`${site.name} sent something unexpected.`); }
   const parts = [];
   let size = 0;
@@ -91,11 +91,11 @@ async function search(siteId, words) {
   return list;
 }
 async function get(id) {
-  const it = itemOf(id), { site } = it;
-  if (!it.audio) it.audio = site.find((await load(site, it.page, 8e6)).bytes.toString('utf8'));
-  if (!it.audio) throw new Error(`${site.name} no longer has that sound.`);
-  const { bytes, type } = await load(site, it.audio, BIGGEST);
-  if (/^(text|image|video)\/|json|xml/.test(type)) throw new Error(`${site.name} no longer has that sound.`);
+  const it = itemOf(id), { site } = it, gone = `${site.name} no longer has that sound.`;
+  if (!it.audio) it.audio = site.find((await load(site, it.page, 8e6, gone)).bytes.toString('utf8'));
+  if (!it.audio) throw new Error(gone);
+  const { bytes, type } = await load(site, it.audio, BIGGEST, gone);
+  if (/^(text|image|video)\/|json|xml/.test(type)) throw new Error(gone);
   return { bytes, type: type.startsWith('audio/') || type === 'application/ogg' ? type : 'audio/mpeg' };
 }
 const open = (id) => shell.openExternal(itemOf(id).page);

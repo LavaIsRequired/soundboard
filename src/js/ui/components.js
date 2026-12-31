@@ -297,16 +297,35 @@ export function menu(at, items) {
   all[0].focus({ preventScroll: true });
 }
 
-/** `ready` receives the main button once the dialog is on screen. */
-export function dialog(title, body, ok, danger, cancel = 'Cancel', ready) {
+/**
+ * `ready` receives the main button once the dialog is on screen. `atRisk` returns a question while closing would
+ * lose something; then a press outside does nothing, and Escape asks first.
+ */
+export function dialog(title, body, ok, danger, cancel = 'Cancel', { ready, atRisk } = {}) {
   return new Promise((resolve) => {
     let answer = false;
-    const finish = (v) => { if (d.inert) return; answer = v; d.inert = true; d.classList.add('closing'); leave(d, { y: 4 }).then(() => { if (back?.isConnected) back.focus({ preventScroll: true }); resolve(answer); }); };
-    const d = h('dialog', { 'aria-label': title }, h('form', { onsubmit: (e) => { e.preventDefault(); finish(true); } }, h('h2', {}, title), body, h('div', { class: 'row end' }, cancel && h('button', { type: 'button', class: 'btn', onclick: () => finish(false) }, cancel), h('button', { class: `btn ${danger ? 'danger' : 'primary'}` }, ok))));
-    d.addEventListener('cancel', (e) => { e.preventDefault(); finish(false); });
+    const finish = (v) => { if (d.inert) return; document.removeEventListener('keydown', onKey); answer = v; d.inert = true; d.classList.add('closing'); leave(d, { y: 4 }).then(() => { if (back?.isConnected) back.focus({ preventScroll: true }); resolve(answer); }); };
+    const d = h('dialog', { 'aria-label': title, closedby: 'none' }, h('form', { onsubmit: (e) => { e.preventDefault(); finish(true); } }, h('h2', {}, title), body, h('div', { class: 'row end' }, cancel && h('button', { type: 'button', class: 'btn', onclick: () => finish(false) }, cancel), h('button', { class: `btn ${danger ? 'danger' : 'primary'}` }, ok))));
+    let asking = false;
+    const leaveSafely = async () => {
+      const question = atRisk?.();
+      if (!question) return finish(false);
+      if (asking) return;
+      asking = true;
+      if (await confirmBox(question, 'It can’t be brought back.', 'Discard')) finish(false);
+      asking = false;
+    };
+    // Browsers may close a dialog on Escape without asking, so they are told not to. Only the newest dialog answers.
+    const onKey = (e) => {
+      if (e.key !== 'Escape' || e.defaultPrevented || [...document.querySelectorAll('dialog[open]:not([inert])')].at(-1) !== d) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      leaveSafely();
+    };
+    document.addEventListener('keydown', onKey);
     let pressed = false;
     d.addEventListener('pointerdown', (e) => { pressed = e.target === d; });
-    d.addEventListener('click', (e) => { if (e.target === d && pressed) finish(false); });
+    d.addEventListener('click', (e) => { if (e.target === d && pressed && !atRisk?.()) finish(false); });
     const back = document.activeElement;
     document.body.append(d);
     d.showModal();
@@ -316,10 +335,11 @@ export function dialog(title, body, ok, danger, cancel = 'Cancel', ready) {
 }
 export const infoBox = (title, body) => dialog(title, body, 'Close', false, null);
 export const confirmBox = (title, text, ok, danger = true) => dialog(title, h('p', {}, text), ok, danger);
-export async function askName(title, value, ok = 'Save') {
-  const input = h('input', { type: 'text', value, maxlength: 40, 'aria-label': 'Name', required: true });
+/** Asks for a short text. Returns null if nothing was given, unless `none` names what an empty answer means. */
+export async function askName(title, value, ok = 'Save', { none, label = 'Name' } = {}) {
+  const input = h('input', { type: 'text', value, maxlength: 40, 'aria-label': label, required: !none, placeholder: none });
   setTimeout(() => input.select());
-  return (await dialog(title, input, ok)) ? input.value.trim() || null : null;
+  return (await dialog(title, input, ok)) ? input.value.trim() || (none ? '' : null) : null;
 }
 export function pickFiles(accept, multiple = false) {
   return new Promise((resolve) => { const i = h('input', { type: 'file', accept, multiple }); i.addEventListener('change', () => resolve([...i.files])); i.click(); });

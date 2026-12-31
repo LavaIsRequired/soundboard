@@ -1,7 +1,7 @@
 {
   "name": "soundboard",
   "productName": "Soundboard",
-  "version": "1.6.2",
+  "version": "1.6.3",
   "description": "A free, open-source soundboard for Windows",
   "license": "GPL-3.0-only",
   "homepage": "https://github.com/LavaIsRequired/soundboard",
@@ -22,8 +22,14 @@
     "key": "node scripts/make-key.mjs"
   },
   "devDependencies": {
-    "electron": "^45.8.2",
+    "electron": "^45.8.3",
     "electron-builder": "^26.18.0"
+  },
+  "overrides": {
+    "minimatch@9": "^11.0.31",
+    "minimatch@10": "^11.0.31",
+    "semver@7": "^7.8.6",
+    "tar@7": "^8.2.3"
   },
   "build": {
     "appId": "local.soundboard.app",

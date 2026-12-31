@@ -114,10 +114,10 @@ else {
         } catch (err) { console.error('Could not listen for shared hotkeys:', err.message); return { shared: false }; }
       }
       listener?.set([]);
-      return { taken:
-      list.filter((acc) => {
+      const taken = list.filter((acc) => {
         try { return globalShortcut.register(acc, () => win?.webContents.send('hotkey', acc, true)); } catch { return false; }
-      }) };
+      });
+      return { taken };
     });
     handle('window:apply', (o) => {
       options = { ...options, ...o };

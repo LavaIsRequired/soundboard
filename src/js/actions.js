@@ -2,13 +2,13 @@
 import { engine, encodeWav, renderPad } from './engine.js';
 import { fromEvent, isGlobalSafe, toAccelerator } from './hotkeys.js';
 import { addBuffer, addSound, commit, getBuffer, on, replaceAudio, setSetting, store, TooLong, warmUp } from './state.js';
-import { clone, count, download, safeFileName, uid } from './util.js';
+import { clone, copyName, count, download, reason, safeFileName, uid } from './util.js';
 import { asOne, redo, undo } from './history.js';
 import { finishTake, player } from './studio.js';
 import { toast, undoToast } from './ui/components.js';
 
 export const ui = { page: 'board', editing: null, search: '', group: '', arrange: false, selecting: null, copied: null };
-export const go = (page) => { if (ui.page === 'studio' && page !== 'studio') stopStudio(); ui.page = page; if (page !== 'board') { ui.editing = null; ui.selecting = null; } commit('page'); };
+export const go = (page) => { if (ui.page === 'studio' && page !== 'studio') stopStudio(); ui.page = page; if (page !== 'board') Object.assign(ui, { editing: null, selecting: null, arrange: false }); commit('page'); };
 /** A take in progress is kept. */
 export function stopStudio() { if (player.recording) finishTake().catch((e) => toast(e.message, { bad: true })); else player.stop(); }
 export function stopEverything() { engine.stopAll(); stopStudio(); }
@@ -23,7 +23,7 @@ export async function trigger(pad, { held = false, ...opts } = {}) {
     const buffer = await getBuffer(pad.fileId);
     if (held && pad.mode === 'hold' && released.has(pad.id)) return;
     engine.play(pad, buffer, opts);
-  } catch (e) { toast(e.message || 'That sound could not be played.', { bad: true }); }
+  } catch (e) { toast(reason(e), { bad: true }); }
 }
 export function release(pad) { released.add(pad.id); if (pad.mode === 'hold') engine.stopPad(pad.id); }
 
@@ -45,7 +45,7 @@ export async function addFiles(list) {
 }
 
 export function duplicatePad(pad) {
-  const copy = { ...clone(pad), id: uid(), name: `${pad.name} copy`.slice(0, 80), hotkey: '' }, pads = store.profile.pads;
+  const copy = { ...clone(pad), id: uid(), name: copyName(pad.name, 80), hotkey: '' }, pads = store.profile.pads;
   pads.splice(pads.findIndex((p) => p.id === pad.id) + 1, 0, copy);
   commit('board');
   return copy;
@@ -114,7 +114,7 @@ export function switchProfile(id) {
     engine.stopAll(store.settings.stopFade);
     store.s.activeProfile = id;
     if (store.s.configs.some((c) => c.id === store.profile.configId)) store.s.activeConfig = store.profile.configId;
-    Object.assign(ui, { search: '', group: '', editing: null, selecting: null });
+    Object.assign(ui, { search: '', group: '', editing: null, selecting: null, arrange: false });
     commit('profiles', 'board', 'editor', 'settings', 'rebuild');
     warmUp();
   }
@@ -123,7 +123,13 @@ export function cycleProfile(step) {
   const list = store.s.profiles, i = list.findIndex((p) => p.id === store.s.activeProfile);
   switchProfile(list[(i + step + list.length) % list.length].id);
 }
-export function switchConfig(id) { store.s.activeConfig = id; commit('settings', 'profiles', 'board', 'rebuild'); }
+export function switchConfig(id) {
+  store.s.activeConfig = id;
+  commit('settings', 'profiles', 'board', 'rebuild');
+  reloadToast();
+}
+/** The response time is fixed when the app opens its sound output, so a different one has to wait. */
+export const reloadToast = () => store.settings.latency !== engine.latency && toast('Reload to apply the new response time.', { action: 'Reload', run: () => setTimeout(() => location.reload(), 400) });
 
 export function visiblePads() {
   const q = ui.search.trim().toLowerCase(), sort = store.settings.sort;
@@ -154,7 +160,8 @@ function fire(hk, { numbers, ...opts }) {
   trigger(pad, opts);
   return pad;
 }
-const isTaken = (hk) => Object.keys(COMMANDS).some((c) => store.settings[c] === hk) || store.profile.pads.some((p) => p.hotkey === hk);
+/** Whether a command or a sound on this board has the key. */
+export const isTaken = (hk) => Object.keys(COMMANDS).some((c) => store.settings[c] === hk) || store.profile.pads.some((p) => p.hotkey === hk);
 let last = '', warned = false;
 export async function syncGlobalHotkeys() {
   if (!window.desktop) return;

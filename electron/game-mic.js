@@ -127,7 +127,7 @@ function disableSync() {
 async function installDriver() {
   const dir = fs.mkdtempSync(path.join(app.getPath('temp'), 'soundboard-cable-'));
   const zip = path.join(dir, 'cable.zip');
-  const res = await fetch(DRIVER_ZIP);
+  const res = await fetch(DRIVER_ZIP, { signal: AbortSignal.timeout(120000) }).catch(() => { throw new Error('the driver site couldn’t be reached'); });
   if (!res.ok) throw new Error(`The driver site answered ${res.status}`);
   fs.writeFileSync(zip, Buffer.from(await res.arrayBuffer()));
   const script = `

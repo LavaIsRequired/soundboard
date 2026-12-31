@@ -34,7 +34,7 @@ function compare(a, b) {
   const removed = [...a.pads.values()].filter((x) => !b.pads.has(x.pad.id)).map((x) => x.pad);
   const moved = a.order.join() !== b.order.join();
   if (a.config === b.config) for (const k of Object.keys(RACKS)) if (a.racks[k] !== b.racks[k]) racks.push({ key: k, before: a.racks[k], after: b.racks[k] });
-  return edits.length || racks.length || moved ? { edits, racks, added, removed, order: moved && [a.order, b.order], config: b.config } : null;
+  return edits.length || racks.length || moved ? { profile: b.profile, edits, racks, added, removed, order: moved && [a.order, b.order], config: b.config } : null;
 }
 function describe({ edits, racks, added, removed }) {
   const one = (list, verb) => (list.length === 1 ? `${verb} “${list[0].name}”` : `${verb} ${list.length} sounds`);
@@ -47,7 +47,8 @@ function describe({ edits, racks, added, removed }) {
   return racks.length ? RACKS[racks[0].key] : 'new order';
 }
 
-function reset() { past = []; future = []; base = snapshot(); dirty = false; }
+/** Another board has its own steps. What can be taken back from anywhere, such as deleting a profile, stays. */
+function reset() { past = past.filter((e) => e.run); future = []; base = snapshot(); dirty = false; }
 /** Records whatever changed since the last look. Returns the new entry, or null. */
 export function mark() {
   clearTimeout(timer);
@@ -75,7 +76,7 @@ export function external(run) {
   return entry;
 }
 function apply(entry, back) {
-  const { edits, racks, added, removed, order, config } = entry, profile = store.profile;
+  const { edits, racks, added, removed, order, config, profile } = entry;
   if (order) {
     const out = back ? added : removed, into = back ? removed : added, gone = new Set(out.map((p) => p.id));
     for (const id of gone) engine.stopPad(id);
@@ -85,7 +86,7 @@ function apply(entry, back) {
   }
   const touched = new Set();
   for (const e of edits) {
-    const pad = store.pad(e.id);
+    const pad = profile.pads.find((p) => p.id === e.id);
     if (!pad) continue;
     pad[e.key] = JSON.parse(back ? e.before : e.after);
     if (e.key === 'fileId') engine.stopPad(pad.id);
@@ -100,11 +101,13 @@ function settle(entry) {
   if (entry.racks?.length) commit('settings', 'rebuild');
   if (entry.order || entry.edits?.some((e) => e.key === 'fileId')) warmUp();
 }
-/** Takes back one entry, wherever it is in the list. */
+/** Takes back one entry, wherever it is in the list, or after switching to another board. */
 export function revert(entry) {
-  const i = past.indexOf(entry), newest = i === past.length - 1;
-  if (i < 0) return;
-  past.splice(i, 1);
+  if (entry.undone) return;
+  mark();
+  const i = past.indexOf(entry), newest = i >= 0 && i === past.length - 1;
+  if (i >= 0) past.splice(i, 1);
+  entry.undone = true;
   if (entry.run) { entry.run(); future = []; base = snapshot(); } else {
     apply(entry, true);
     if (newest) future.push(entry); else future = [];
@@ -123,6 +126,7 @@ export function redo() {
   const entry = future.pop();
   if (!entry) return null;
   apply(entry, false);
+  entry.undone = false;
   past.push(entry);
   settle(entry);
   return entry;

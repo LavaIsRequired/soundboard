@@ -46,7 +46,6 @@ function label(p, text, x, y, align = 'left') { p.g.fillStyle = p.dim; p.g.font 
 
 /** Level against frequency, with the live spectrum behind it. */
 function response(p, [lo, hi], levels, heat = 0) {
-  if (p.report) return p.report([...levels]);
   const { w, h: ht } = p, y = (db) => ht - ((clamp(db, lo, hi) - lo) / (hi - lo)) * (ht - 4) - 2;
   for (const [f, t] of [[100, '100'], [1000, '1k'], [10000, '10k']]) { const x = posOf(f) * w; rule(p, x, 0, x, ht, 0.4); label(p, t, x + 4, ht - 5); }
   rule(p, 0, y(0), w, y(0));
@@ -104,11 +103,9 @@ const VIEWS = {
   },
   phaser: { moves: true, draw(p, v, t) {
     const at = (sweep) => measure(Array(6).fill(['allpass', v.freq, 0.6, 0, v.depth * 2400 * sweep]), curve(p)).phase.map((a) => Math.hypot(1 - v.mix + v.mix * Math.cos(a), v.mix * Math.sin(a)));
-    if (!p.report) {
-      const key = `${v.depth}|${v.freq}|${v.mix}|${p.points}`; // the limits only move with the settings
-      if (p.limitsFor !== key) { p.limitsFor = key; p.limits = [at(-1), at(1)]; }
-      for (const l of p.limits) reach(p, [-36, 8], l);
-    }
+    const key = `${v.depth}|${v.freq}|${v.mix}|${p.points}`; // the limits only move with the settings
+    if (p.limitsFor !== key) { p.limitsFor = key; p.limits = [at(-1), at(1)]; }
+    for (const l of p.limits) reach(p, [-36, 8], l);
     response(p, [-36, 8], at(Math.sin(TAU * v.rate * t)));
   } },
   flanger: { moves: true, draw(p, v, t) {
@@ -252,12 +249,4 @@ export function effectView(e, voice = false) { // or a node of its own: { scope,
   new ResizeObserver(canvas.draw).observe(canvas);
   sight.observe(canvas);
   return canvas;
-}
-
-/** The level, in dB, that an effect's graph shows at each frequency. Lets the tests compare it with real audio. */
-export function levelsOf(e, at) {
-  const out = [], view = VIEWS[e.type], freqs = Float32Array.from(at), noop = () => {};
-  const g = new Proxy({}, { get: () => noop, set: () => true });
-  (view.draw ?? view)({ g, w: 100, h: 100, points: freqs.length - 1, freqs, report: (levels) => out.push(...levels.map(toDb)) }, e.params, 0);
-  return out;
 }

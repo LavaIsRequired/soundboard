@@ -64,6 +64,7 @@ async function storePicture(file) {
   return id;
 }
 
+const ACROSS = 5; // symbols in a row, as in the style sheet
 /** Shows a pad's symbol or picture and opens the chooser. `onchange` gets { icon, image }. */
 export function lookPicker(pad, onchange) {
   const face = () => (pad.image ? [picture(pad.image, 'look-thumb'), 'Picture'] : symbol(pad.icon) ? [symbol(pad.icon), SYMBOLS[pad.icon][0]] : [h('span', { class: 'dim' }, 'None')]);
@@ -75,7 +76,7 @@ export function lookPicker(pad, onchange) {
     const cells = Object.entries(SYMBOLS).map(([k, [name]]) => h('button', { type: 'button', class: 'icon-btn', 'aria-label': name, title: name, 'aria-pressed': String(!pad.image && pad.icon === k), onclick: () => pick({ icon: k }) }, symbol(k)));
     const panel = h('div', { class: 'look-panel', role: 'dialog', 'aria-label': 'Symbol or picture', onkeydown(e) {
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); b.focus(); return; }
-      const i = cells.indexOf(document.activeElement), to = { ArrowRight: i + 1, ArrowLeft: i - 1, ArrowDown: i + 6, ArrowUp: i - 6 }[e.key];
+      const i = cells.indexOf(document.activeElement), to = { ArrowRight: i + 1, ArrowLeft: i - 1, ArrowDown: i + ACROSS, ArrowUp: i - ACROSS }[e.key];
       if (i >= 0 && to !== undefined) { e.preventDefault(); cells[to]?.focus(); }
     } }, h('div', { class: 'look-grid' }, cells), h('div', { class: 'row' },
       button('Choose picture', async () => {

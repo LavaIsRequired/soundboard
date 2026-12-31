@@ -42,9 +42,15 @@ async function storeFiles(list) {
   }
   return map;
 }
+/** Explains trouble with a file in plain words. Nothing on the boards changes before the whole file has been read. */
+const careful = (job) => async (data) => {
+  try { return await job(data); } catch (e) { throw new Error(e.name === 'QuotaExceededError' ? 'There isn’t enough disk space for that file.' : 'That file is damaged, so nothing was changed.'); }
+};
+const whole = (ok) => { if (!ok) throw new Error('incomplete'); };
 /** Adds a profile, config or preset file. Returns a sentence describing what happened. */
-export async function importData(data) {
+export const importData = careful(async (data) => {
   if (data.format === 'soundboard-profile') {
+    whole(Array.isArray(data.profile?.pads));
     const map = await storeFiles(data.files), p = normalizeProfile({ ...data.profile, id: uid(), configId: null });
     p.pads = p.pads.filter((x) => map.has(x.fileId)).map((x) => ({ ...x, id: uid(), fileId: map.get(x.fileId), image: map.get(x.image) ?? '' }));
     store.s.profiles.push(p);
@@ -52,19 +58,22 @@ export async function importData(data) {
     return `Imported profile “${p.name}” with ${count(p.pads.length, 'sound')}.`;
   }
   if (data.format === 'soundboard-config') {
+    whole(data.config?.settings);
     const c = normalizeConfig({ ...data.config, id: uid() });
     store.s.configs.push(c);
     commit('profiles');
     return `Imported config “${c.name}”.`;
   }
-  const list = (Array.isArray(data.presets) ? data.presets : []).map((x) => normalizePreset({ ...x, id: uid() }));
+  whole(Array.isArray(data.presets));
+  const list = data.presets.map((x) => normalizePreset({ ...x, id: uid() }));
   store.s.presets.push(...list);
   commit('presets');
   return `Imported ${count(list.length, 'effect preset')}.`;
-}
-export async function restoreBackup(data) {
-  const map = await storeFiles(data.files), state = data.state ?? {};
+});
+export const restoreBackup = careful(async (data) => {
+  whole(Array.isArray(data.state?.profiles) && data.state.profiles.length);
+  const map = await storeFiles(data.files), { state } = data;
   for (const p of state.profiles ?? []) for (const x of p.pads ?? []) { x.fileId = map.get(x.fileId) ?? ''; x.image = map.get(x.image) ?? ''; }
   for (const m of state.mixes ?? []) for (const t of m.tracks ?? []) t.clips = (t.clips ?? []).filter((c) => map.has(c.fileId)).map((c) => ({ ...c, fileId: map.get(c.fileId) }));
   await replaceState(state);
-}
+});

@@ -4,9 +4,10 @@ import { encodeSmall, encodeWav, compact, engine, normalizeGain, renderPad, trim
 import { addClip, audible, canStepBack, canStepForward, change, curveAt, cuttable, endOf, fadesOf, finishTake, fromSource, gridOf, lengthOf, levelAt, MAX_TRACKS, named, newTrack, openMix, player, removeClips, render, restore, setSpeed, splitClips, startStudio, startTake, stepBack, stepForward, storeBuffer, studio, TOP, toSource, trimClip } from '../studio.js';
 import { asOne } from '../history.js';
 import { go, ui } from '../actions.js';
-import { clamp, clone, count, download, formatTime, formatValue, safeFileName, uid, volToGain } from '../util.js';
+import { clamp, clone, copyName, count, download, formatTime, formatValue, reason, safeFileName, uid, volToGain } from '../util.js';
 import { askName, button, confirmBox, dialog, h, icon, iconButton, menu, pickFiles, readout, select, slider, swatches, toast, toggle, undoToast } from './components.js';
 import { speakDialog } from './add.js';
+import { memeDialog } from './memes.js';
 import { widthHandle } from './editor.js';
 import { flip, keepFocus, zoom } from './motion.js';
 import { rackView } from './rack.js';
@@ -21,7 +22,7 @@ const picked = () => [...chosen].map((id) => studio.find(id)).filter(Boolean);
 const current = () => studio.track(track) ?? mix().tracks[0];
 const say = (t) => formatValue(t, 'clock');
 const decibels = (v) => (v < 0.004 ? 'Silent' : formatValue(20 * Math.log10(v), 'dB'));
-const fail = (e) => toast(e.message, { bad: true });
+const fail = (e) => toast(reason(e), { bad: true });
 const clipLabel = (c) => `${c.name}, starts at ${say(c.start)}, lasts ${formatTime(c.length)}${chosen.has(c.id) ? ', chosen' : ''}`;
 
 // ---------- waveforms ----------
@@ -81,7 +82,7 @@ export function studioPage() {
   undoBtn.title = 'Undo (Ctrl+Z)'; redoBtn.title = 'Redo (Ctrl+Y)';
   const save = button('Save to board', (e) => saveMenu(e.currentTarget), { kind: 'primary' });
   const projects = h('div', { class: 'st-project' });
-  const bar = h('div', { class: 'toolbar' }, h('h1', { class: 'grow' }, 'Studio'), projects, h('div', { class: 'st-group st-undo' }, undoBtn, redoBtn), button('Add sound', (e) => menu(e.currentTarget, [['From your board', fromBoard], ['Choose sounds or videos', () => fromFiles()], ...(window.desktop ? [['Type something to say', speak]] : [])]), { ico: 'plus' }), save);
+  const bar = h('div', { class: 'toolbar' }, h('h1', { class: 'grow' }, 'Studio'), projects, h('div', { class: 'st-group st-undo' }, undoBtn, redoBtn), button('Add sound', (e) => menu(e.currentTarget, [['From your board', fromBoard], ...(window.desktop ? [['Search memes', fromMemes]] : []), ['Choose sounds or videos', () => fromFiles()], ...(window.desktop ? [['Type something to say', speak]] : [])]), { ico: 'plus' }), save);
   const play = iconButton('play', 'Play', () => toggle_(), { class: 'icon-btn st-key' }), rec = iconButton('record', 'Record', () => record(), { class: 'icon-btn st-key st-rec' });
   play.title = 'Play (Space)'; rec.title = 'Record onto the chosen track (R)';
   const clock = readout({ label: 'Playhead', unit: 'clock' }, () => player.position, (v) => { seek(v); reveal(v); }, 'st-clock'), total = h('span', { class: 'dim st-total' });
@@ -107,7 +108,6 @@ export function studioPage() {
       null, ['Delete project', dropProject, { danger: true }],
     ])));
   }
-  const nameFor = (n) => { const base = n.replace(/ \d+$/, '').slice(0, 36), names = new Set(store.s.mixes.map((m) => m.name)); if (!names.has(base)) return base; let i = 2; while (names.has(`${base} ${i}`)) i++; return `${base} ${i}`; };
   function addProject(m) { store.s.mixes.push(m); switchTo(m.id); }
   function switchTo(id) { if (player.recording) return toast('Stop recording first.'); openMix(id); forget(); commit('page'); }
   async function dropProject() {
@@ -121,7 +121,7 @@ export function studioPage() {
   // ----- tracks
   function trackMenu(t, at) {
     const all = mix().tracks, i = all.indexOf(t), shift = (d) => change('track order', () => { all.splice(i + d, 0, ...all.splice(i, 1)); });
-    menu(at, [['Track settings', () => openPanel(t.id)], ...(all.length >= MAX_TRACKS ? [] : [['Duplicate track', () => change(`copying “${t.name}”`, () => { all.splice(i + 1, 0, { ...clone(t), id: uid(), name: `${t.name} copy`.slice(0, 40), clips: t.clips.map((c) => ({ ...clone(c), id: uid() })), effects: t.effects.map((e) => ({ ...clone(e), id: uid() })) }); })]]),
+    menu(at, [['Track settings', () => openPanel(t.id)], ...(all.length >= MAX_TRACKS ? [] : [['Duplicate track', () => change(`copying “${t.name}”`, () => { all.splice(i + 1, 0, { ...clone(t), id: uid(), name: copyName(t.name), clips: t.clips.map((c) => ({ ...clone(c), id: uid() })), effects: t.effects.map((e) => ({ ...clone(e), id: uid() })) }); })]]),
       ...(i > 0 ? [['Move up', () => shift(-1)]] : []), ...(i < all.length - 1 ? [['Move down', () => shift(1)]] : []),
       ...(all.length > 1 ? [null, ['Delete track', () => { change(`deleting “${t.name}”`, () => { mix().tracks = all.filter((x) => x !== t); }); if (panel === t.id) openPanel(''); }, { danger: true }]] : [])]);
   }
@@ -564,6 +564,17 @@ export function studioPage() {
     let at = player.position, id = current().id;
     for (const pad of list) try { const r = put_(await clipFrom(pad), at, id); at = endOf(r.clip); id = r.track.id; } catch { toast(`“${pad.name}” could not be added. Its audio is missing.`, { bad: true }); }
   }
+  /** Several in a row line up one after another. */
+  function fromMemes() {
+    let at = player.position, id = current().id;
+    memeDialog(async (blob, name) => {
+      const a = await ingest(blob, name);
+      player.buffers.set(a.fileId, await getBuffer(a.fileId));
+      const r = put_({ fileId: a.fileId, duration: a.duration, name }, at, id);
+      at = endOf(r.clip); id = r.track.id;
+      return r.track.name;
+    });
+  }
   const speak = () => speakDialog(async (buffer, name, a, b) => { const made = await storeBuffer(buffer, name); put_({ ...made, name, offset: a, length: b - a }, player.position, current().id); });
 
   // ----- saving
@@ -695,6 +706,15 @@ export function studioPage() {
   page = root;
   return root;
 }
+/** A project name that isn't taken: "My mix", then "My mix 2". */
+function nameFor(n) {
+  const names = new Set(store.s.mixes.map((m) => m.name));
+  if (!names.has(n)) return n;
+  const base = n.replace(/ \d+$/, '').slice(0, 36);
+  let i = 2;
+  while (names.has(`${base} ${i}`)) i++;
+  return `${base} ${i}`;
+}
 const forget = () => { chosen.clear(); view = { from: 0, pps: 100 }; track = panel = ''; scrollTop = 0; };
 const flipClip = (c) => { c.reverse = !c.reverse; };
 player.addEventListener('change', () => { if (ui.page === 'studio') { page?.refresh(); panelEl?.follow?.(); } });
@@ -726,12 +746,12 @@ function boardDialog() {
   const show = () => { ok.disabled = !take.size; ok.textContent = take.size > 1 ? `Add ${take.size} sounds` : 'Add'; };
   draw();
   const body = h('div', { class: 'stack' }, h('div', { class: 'row pick-top' }, h('label', { class: 'search grow' }, icon('search'), find), all.length > 1 && select('Profile', from.id, all.map((p) => [p.id, p.name]), (v) => { from = all.find((p) => p.id === v); draw(); })), list);
-  return dialog('Add from your board', body, 'Add', false, 'Cancel', (b) => { ok = b; show(); find.focus(); }).then((yes) => (yes ? [...take] : []));
+  return dialog('Add from your board', body, 'Add', false, 'Cancel', { ready: (b) => { ok = b; show(); find.focus(); } }).then((yes) => (yes ? [...take] : []));
 }
 /** Starts a project from one sound on the board. */
 export async function openInStudio(pad) {
   try {
-    const raw = await clipFrom(pad), m = normalizeMix({ name: pad.name.slice(0, 40), tracks: [{ clips: [{ ...raw, start: 0 }] }, {}] }), kept = new Map(player.buffers);
+    const raw = await clipFrom(pad), m = normalizeMix({ name: nameFor(pad.name.slice(0, 40)), tracks: [{ clips: [{ ...raw, start: 0 }] }, {}] }), kept = new Map(player.buffers);
     store.s.mixes.push(m); forget(); openMix(m.id);
     kept.forEach((b, id) => { if (id === raw.fileId) player.buffers.set(id, b); });
     go('studio');

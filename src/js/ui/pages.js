@@ -1,5 +1,5 @@
 import { checkForUpdate, installUpdate, update } from '../update.js';
-import { claimHotkey, go, stepBack, stepForward, switchConfig, switchProfile, ui } from '../actions.js';
+import { claimHotkey, go, reloadToast, stepBack, stepForward, switchConfig, switchProfile, ui } from '../actions.js';
 import { engine } from '../engine.js';
 import { canRedo, canUndo } from '../history.js';
 import { VOICE_PRESETS, VOICE_START } from '../presets.js';
@@ -8,7 +8,7 @@ import { exportBackup, exportConfig, exportPresets, exportProfile, importData, r
 import { COLORS, commit, DEFAULTS, eraseAll, files, normalizeConfig, normalizeProfile, normalizeSettings, setSetting, store } from '../state.js';
 import { backUp, backupLabel, restoreAuto } from '../backup.js';
 import { checkHearing, hearing } from '../hearing.js';
-import { clone, formatBytes, uid } from '../util.js';
+import { clone, copyName, formatBytes, reason, uid } from '../util.js';
 import { askName, button, confirmBox, h, hotkeyInput, icon, iconButton, infoBox, menu, pickFiles, select, slider, swatches, tabs, toast, toggle, undoToast } from './components.js';
 import { enter, keepFocus } from './motion.js';
 import { MODES } from './editor.js';
@@ -66,7 +66,7 @@ function control(it, devices, redraw) {
   if (it.type === 'version') return versionRow();
   if (it.type === 'app') return toggle(it.label, store.s.app[it.app], (v) => { store.s.app[it.app] = v; commit('window'); });
   if (it.type === 'toggle') return toggle(it.label, s[it.key], set);
-  if (it.type === 'select') return select(it.label, s[it.key], it.options, (v) => { set(v); if (it.key === 'latency') toast('Reload to apply the new response time.', { action: 'Reload', run: () => setTimeout(() => location.reload(), 400) }); });
+  if (it.type === 'select') return select(it.label, s[it.key], it.options, (v) => { set(v); if (it.key === 'latency') reloadToast(); });
   if (it.type === 'range') return slider({ label: it.label, ...it.q }, s[it.key], set);
   if (it.type === 'hotkey') return hotkeyInput(it.label, s[it.key], (v) => { claimHotkey(v, null, it.key); set(v); });
   if (it.type === 'color') return swatches(['#ffb05c', '#ff8f6b', '#6fd08c', '#4fc9c0', '#5fb0f5', '#e58ad6'], s.accent, set);
@@ -139,14 +139,22 @@ export function settingsPage() {
   if (!list.some(([n]) => n === section)) section = 'Output';
   const usable = (it) => (window.desktop || !it.desktop) && (!it.when || store.settings[it.when]);
   const redraw = () => keepFocus(body, draw);
-  let devices = { outputs: [], inputs: [] };
+  let devices = { outputs: [], inputs: [] }, dataRows = null; // made once per search, since it reads the disk
   const load = async () => { devices = await engine.devices(); draw(); };
   function draw() {
-    const q = query.trim().toLowerCase();
+    const plain = (t) => t.toLowerCase().replace(/\s/g, ''), q = plain(query); // "backup" also finds "Back up now"
     nav.replaceChildren(...list.map(([n]) => h('button', { type: 'button', 'aria-current': !q && n === section ? 'page' : null, onclick: () => { section = n; query = search.value = ''; draw(); enter(body, { y: 3, ms: 140 }); nav.querySelector('[aria-current]')?.focus({ preventScroll: true }); } }, n)));
+    if (!q) dataRows = null;
     if (q) {
-      const hits = list.flatMap(([n, items]) => items.filter((it) => (window.desktop || !it.desktop) && `${n} ${it.label} ${it.hint ?? ''}`.toLowerCase().includes(q)));
-      body.replaceChildren(h('h2', {}, 'Results'), ...(hits.length ? hits.map((it) => settingRow(it, devices, redraw)) : [h('p', { class: 'dim' }, 'No settings match that search.')]));
+      dataRows ??= dataPanel();
+      const data = dataRows.filter((el) => plain(`Data ${el.textContent}`).includes(q));
+      // A setting that waits for another one to be turned on is shown together with it.
+      const hits = list.flatMap(([n, items]) => {
+        const found = new Set(items.filter((it) => (window.desktop || !it.desktop) && plain(`${n} ${it.label} ${it.hint ?? ''}`).includes(q)));
+        const needed = new Set([...found].filter((it) => !usable(it)).map((it) => it.when));
+        return items.filter((it) => (found.has(it) && usable(it)) || needed.has(it.key));
+      });
+      body.replaceChildren(h('h2', {}, 'Results'), ...(hits.length || data.length ? [...hits.map((it) => settingRow(it, devices, redraw)), ...data] : [h('p', { class: 'dim' }, 'No settings match that search.')]));
     } else {
       const [n, items] = list.find(([x]) => x === section);
       body.replaceChildren(h('h2', {}, n), ...(n === 'Data' ? dataPanel() : items.filter(usable).map((it) => settingRow(it, devices, redraw))));
@@ -165,7 +173,7 @@ async function importFile() {
     const data = await readFile(f);
     if (data.format === 'soundboard-backup') throw new Error('That is a full backup. Restore it in Settings, Data.');
     toast(await importData(data));
-  } catch (e) { toast(e.message || 'That file could not be imported.', { bad: true }); }
+  } catch (e) { toast(reason(e), { bad: true }); }
 }
 export async function newProfile() {
   const n = await askName('New profile', '', 'Create');
@@ -178,12 +186,14 @@ export async function newProfile() {
 function removeFrom(list, item, active, onSwitch) {
   const i = list.indexOf(item);
   if (item.id === store.s[active]) onSwitch(list[i ? i - 1 : 1].id);
+  const linked = store.s.profiles.filter((p) => p.configId === item.id); // when a config goes, nothing may point at it
+  linked.forEach((p) => { p.configId = null; });
   list.splice(i, 1);
   commit('profiles');
-  undoToast(`Deleted “${item.name}”.`, () => { list.splice(i, 0, item); commit('profiles'); });
+  undoToast(`Deleted “${item.name}”.`, () => { list.splice(i, 0, item); linked.forEach((p) => { p.configId ??= item.id; }); commit('profiles'); });
 }
 const rename = async (x) => { const n = await askName('Rename', x.name); if (n) { x.name = n; commit('profiles', 'board'); } };
-const copyOf = (x) => ({ ...clone(x), id: uid(), name: `${x.name} copy`.slice(0, 40) });
+const copyOf = (x) => ({ ...clone(x), id: uid(), name: copyName(x.name) });
 /** Options for a profile, used by the sidebar and the profiles page. */
 export function profileMenu(p, at) {
   const list = store.s.profiles, i = list.indexOf(p), shift = (d) => { list.splice(i, 1); list.splice(i + d, 0, p); commit('profiles'); };
@@ -234,7 +244,7 @@ export function effectsPage() {
   show();
   const page = h('div', { class: 'page' }, h('div', { class: 'toolbar' }, h('h1', {}, 'Effects'), h('span', { class: 'grow' }), undoBtn, redoBtn),
     tabs('Effect targets', [['masterFx', 'All sounds'], ['micFx', 'Your voice']], rackTab, (k) => { if (rackTab === k) return; rackTab = k; show(); enter(rack, { y: 3, ms: 140 }); }), note, rack,
-    h('section', { class: 'panel' }, h('div', { class: 'row between' }, h('h2', {}, 'Your presets'), presets.length > 0 && button('Export presets', exportPresets)),
+    h('section', { class: 'panel' }, h('div', { class: 'row between' }, h('h2', {}, 'Your presets'), h('div', { class: 'row' }, button('Import', importFile), presets.length > 0 && button('Export presets', exportPresets))),
       presets.length ? h('ul', { class: 'list' }, presets.map((p) => h('li', {}, h('div', { class: 'grow' }, h('strong', {}, p.name), h('small', {}, `${p.effects.length} effect${p.effects.length === 1 ? '' : 's'}`)), button('Rename', async () => { const n = await askName('Rename preset', p.name); if (n) { p.name = n; commit('presets'); } }), iconButton('trash', `Delete ${p.name}`, () => { const i = presets.indexOf(p); presets.splice(i, 1); commit('presets'); undoToast(`Deleted “${p.name}”.`, () => { presets.splice(i, 0, p); commit('presets'); }); }))))
         : h('p', { class: 'dim' }, 'Build a chain on any sound, then choose “Save as preset” to keep it here.')));
   page.restyle = () => live.restyle();

@@ -180,12 +180,9 @@ export function editorView(id) {
   const wave = waveform(pad, () => commit());
   const name = h('input', { type: 'text', class: 'name', value: pad.name, maxlength: 80, 'aria-label': 'Sound name', onchange: (e) => { pad.name = e.target.value.trim() || 'Untitled'; e.target.value = pad.name; commit('board'); } });
   const play = button('Play', () => (engine.isPlaying(id) ? engine.stopPad(id) : trigger(pad, { preview: true })), { kind: 'primary', ico: 'play' });
+  /** Lit only while the original is what you hear. Pressing it then brings the effects back. */
   let dry = false;
-  const compare = button('Hear original', () => {
-    dry = !dry;
-    compare.classList.toggle('on', dry); compare.setAttribute('aria-pressed', String(dry));
-    trigger(pad, { preview: true, dry });
-  }, { 'aria-pressed': 'false' });
+  const compare = button('Hear original', () => trigger(pad, { preview: true, dry: !dry }), { 'aria-pressed': 'false' });
   let rack = null;
   const body = h('div', { class: 'editor-body', onscroll: () => { scrolled = { id, tab, top: body.scrollTop }; } });
 
@@ -270,7 +267,8 @@ export function editorView(id) {
     rack?.tick();
     if (undoBtn.disabled === canUndo()) undoBtn.disabled = !canUndo();
     if (redoBtn.disabled === canRedo()) redoBtn.disabled = !canRedo();
-    const on = engine.isPlaying(id);
+    const on = engine.isPlaying(id), original = on && engine.voices.findLast((v) => v.pad.id === id).dry;
+    if (original !== dry) { dry = original; compare.classList.toggle('on', dry); compare.setAttribute('aria-pressed', String(dry)); }
     if (on !== shown) { shown = on; play.replaceChildren(icon(on ? 'stop' : 'play'), on ? 'Stop' : 'Play'); }
   };
   root.key = ui.editing;

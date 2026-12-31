@@ -1,12 +1,11 @@
 // Turns the "Game mic" on and off. The Windows side lives in electron/game-mic.js.
 import { engine } from './engine.js';
 import { commit, store } from './state.js';
-import { debounce } from './util.js';
+import { debounce, reason } from './util.js';
 import { toast } from './ui/components.js';
 
 export const gameMic = { state: window.desktop ? 'off' : 'unsupported', cable: null, realMic: null, message: '' };
 function set(patch) { Object.assign(gameMic, patch); commit('gamemic'); }
-const reason = (e) => e.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
 
 export async function turnOn() {
   if (!window.desktop || gameMic.state === 'starting') return;

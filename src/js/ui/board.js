@@ -1,4 +1,4 @@
-import { addFiles, bakePad, changePads, copyEffects, deletePad, deletePads, duplicatePad, edit, exportPad, go, pasteEffects, release, sendPads, swapAudio, trigger, ui, visiblePads } from '../actions.js';
+import { addFiles, bakePad, changePads, copyEffects, deletePad, deletePads, duplicatePad, edit, exportPad, go, isTaken, pasteEffects, release, sendPads, swapAudio, trigger, ui, visiblePads } from '../actions.js';
 import { engine, trimRange } from '../engine.js';
 import { gameMic, turnOn } from '../gamemic.js';
 import { COLORS, commit, setSetting, store } from '../state.js';
@@ -13,16 +13,17 @@ import { flip, keepFocus, still } from './motion.js';
 
 const AUDIO = 'audio/*,video/*,.mkv,.mov,.mp3,.wav,.ogg,.oga,.opus,.flac,.m4a,.aac,.weba';
 export const pickSounds = async () => addFiles(await pickFiles(AUDIO, true));
-const addMenu = (e) => menu(e.currentTarget, [...(window.desktop ? [['Search memes', memeDialog]] : []), ['Choose sounds or videos', pickSounds], ['Record a sound', recordDialog], ...(window.desktop ? [['Type something to say', () => speakDialog()]] : [])]);
+const addMenu = (e) => menu(e.currentTarget, [...(window.desktop ? [['Search memes', () => memeDialog()]] : []), ['Choose sounds or videos', pickSounds], ['Record a sound', recordDialog], ...(window.desktop ? [['Type something to say', () => speakDialog()]] : [])]);
 
 export function padMenu(pad, at) {
   const others = store.s.profiles.filter((p) => p !== store.profile);
   const busy = (job, fail) => job.catch(() => toast(fail, { bad: true }));
+  const to = (word, move) => (others.length > 3 ? [[`${word} to…`, () => menu(at, others.map((p) => [p.name, () => sendPads([pad], p, move)]))]] : others.map((p) => [`${word} to ${p.name}`, () => sendPads([pad], p, move)]));
   menu(at, [
     ['Edit sound', () => edit(pad.id)], ['Open in Studio', () => openInStudio(pad)], ['Duplicate', () => duplicatePad(pad)], ['Replace audio file', async () => { const [f] = await pickFiles(AUDIO); if (f) swapAudio(pad, f); }],
     ['Copy effects', () => copyEffects(pad)], ...(ui.copied ? [['Paste effects', () => pasteEffects([pad])]] : []), null,
     ['Export as WAV', () => busy(exportPad(pad), 'The export failed.')], ['Save mix as new sound', () => busy(bakePad(pad), 'The mix could not be saved.')],
-    ...(others.length ? [null, ...others.slice(0, 6).flatMap((p) => [[`Copy to ${p.name}`, () => sendPads([pad], p, false)], [`Move to ${p.name}`, () => sendPads([pad], p, true)]])] : []),
+    ...(others.length ? [null, ...to('Copy', false), ...to('Move', true)] : []),
     null, ['Delete', () => deletePad(pad), { danger: true }],
   ]);
 }
@@ -36,10 +37,12 @@ export function wave(peaks) {
   lit.setAttribute('d', p.getAttribute('d')); lit.setAttribute('class', 'lit'); s.append(p, lit);
   return s;
 }
-function movePad(pad, before) {
-  const pads = store.profile.pads, from = pads.indexOf(pad);
-  pads.splice(from, 1);
-  pads.splice(before ? pads.indexOf(before) : pads.length, 0, pad);
+/** Puts a pad right before or after another one. */
+function movePad(pad, beside, after) {
+  const pads = store.profile.pads;
+  if (pad === beside) return;
+  pads.splice(pads.indexOf(pad), 1);
+  pads.splice(pads.indexOf(beside) + after, 0, pad);
   commit('board');
 }
 
@@ -47,9 +50,17 @@ function movePad(pad, before) {
 const lengthOf = (p) => { const cut = Math.max(0.01, (p.trimEnd ?? p.duration) - p.trimStart); return p.loop || p.speedEnd == null ? cut / p.speed : (2 * cut) / (p.speed + p.speedEnd); };
 
 let dragged = null;
+/** Where a dragged pad would land: on the near side of the pad under the pointer, or after the last one. */
+function landing(e) {
+  const over = e.target.closest?.('.pad'), el = over ?? [...document.querySelectorAll('.pad')].at(-1);
+  if (!el) return null;
+  const r = el.getBoundingClientRect();
+  return { el, pad: store.pad(el.dataset.pad), after: !over || e.clientX > r.left + r.width / 2 };
+}
+const unmark = () => document.querySelectorAll('.pad.drop').forEach((el) => el.classList.remove('drop', 'after'));
 function padView(pad, i) {
   const s = store.settings, arrange = ui.arrange, sel = ui.selecting;
-  const key = pad.hotkey || (s.hotkeysEnabled && i < 9 ? String(i + 1) : '');
+  const key = pad.hotkey || (s.hotkeysEnabled && i < 9 && !isTaken(String(i + 1)) ? String(i + 1) : '');
   const main = h('button', {
     type: 'button', class: 'pad-main', 'aria-pressed': sel ? String(sel.has(pad.id)) : null, 'aria-label': sel ? `Select ${pad.name}` : arrange ? `${pad.name}. Use left and right arrow keys to move.` : `Play ${pad.name}`,
     onpointerdown(e) { if (e.button || arrange || sel) return; main.setPointerCapture?.(e.pointerId); trigger(pad, { held: true }); },
@@ -64,10 +75,9 @@ function padView(pad, i) {
       if (!arrange && /^Arrow/.test(e.key)) { e.preventDefault(); return moveFocus(e.currentTarget, e.key); }
       if (!arrange || !/^Arrow(Left|Right)$/.test(e.key)) return;
       e.preventDefault();
-      const pads = store.profile.pads, a = pads.indexOf(pad), b = a + (e.key === 'ArrowLeft' ? -1 : 1);
-      if (!pads[b]) return;
-      [pads[a], pads[b]] = [pads[b], pads[a]];
-      commit('board');
+      const right = e.key === 'ArrowRight', shown = visiblePads(), beside = shown[shown.indexOf(pad) + (right ? 1 : -1)]; // past the next one you can see
+      if (!beside) return;
+      movePad(pad, beside, right);
       document.querySelector(`[data-pad="${pad.id}"] .pad-main`)?.focus();
     },
   },
@@ -77,10 +87,7 @@ function padView(pad, i) {
     class: `pad ${ui.editing === pad.id ? 'editing' : ''} ${sel?.has(pad.id) ? 'picked' : ''} ${pad.image ? 'pictured' : ''}`, 'data-pad': pad.id, style: { '--c': pad.color }, draggable: arrange ? 'true' : null,
     oncontextmenu(e) { e.preventDefault(); if (!sel) padMenu(pad, { x: e.clientX, y: e.clientY }); },
     ondragstart(e) { dragged = pad; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', pad.name); },
-    ondragover(e) { if (dragged && dragged !== pad) { e.preventDefault(); e.currentTarget.classList.add('drop'); } },
-    ondragleave: (e) => e.currentTarget.classList.remove('drop'),
-    ondrop(e) { if (dragged && dragged !== pad) { e.preventDefault(); const d = dragged; dragged = null; movePad(d, pad); } },
-    ondragend() { dragged = null; },
+    ondragend() { dragged = null; unmark(); },
   }, pad.image && picture(pad.image, 'pad-picture'), h('i', { class: 'pad-glow' }), main, sel ? h('span', { class: 'pick-mark' }, icon('check')) : iconButton('more', `Options for ${pad.name}`, (e) => padMenu(pad, e.currentTarget), { class: 'icon-btn pad-more' }));
 }
 /** Arrow keys move between pads by where they are on screen. */
@@ -99,7 +106,7 @@ function selectionBar() {
   const send = (move) => (e) => menu(e.currentTarget, others.map((p) => [p.name, () => { sendPads(pads, p, move); if (move) setSel(new Set()); }]));
   return h('div', { class: 'banner select-bar', role: 'region', 'aria-label': 'Selected sounds' }, h('strong', { role: 'status' }, n ? `${what} selected` : 'Choose sounds'),
     button('Select all', () => setSel(new Set(visiblePads().map((p) => p.id))), { kind: 'small' }), h('span', { class: 'grow' }),
-    button('Category', async () => { const g = await askName('Set category', pads[0].group, 'Apply'); if (g) changePads(pads, `Set the category for ${what}.`, (p) => { p.group = g; }); }, { kind: 'small', ...off }),
+    button('Category', async () => { const g = await askName('Set category', pads[0].group, 'Apply', { none: 'None', label: 'Category' }); if (g !== null) changePads(pads, g ? `Set the category for ${what}.` : `Removed the category from ${what}.`, (p) => { p.group = g; }); }, { kind: 'small', ...off }),
     button('Color', (e) => menu(e.currentTarget, COLORS.map((c, i) => [['Coral', 'Amber', 'Lime', 'Green', 'Teal', 'Blue', 'Violet', 'Pink'][i], () => changePads(pads, `Changed the color of ${what}.`, (p) => { p.color = c; })])), { kind: 'small', ...off }),
     ui.copied && button('Paste effects', () => pasteEffects(pads), { kind: 'small', ...off }),
     others.length > 0 && button('Copy to', send(false), { kind: 'small', ...off }), others.length > 0 && button('Move to', send(true), { kind: 'small', ...off }),
@@ -122,7 +129,10 @@ export function boardPage() {
   const SORTS = [['manual', 'My order'], ['name', 'By name'], ['length', 'By length']];
   let shownSort = null;
   const banner = h('div');
-  const root = h('div', { class: 'page board' },
+  const root = h('div', { class: 'page board',
+    ondragover(e) { if (!dragged) return; e.preventDefault(); unmark(); const l = landing(e); if (l && l.pad !== dragged) l.el.classList.add('drop', ...(l.after ? ['after'] : [])); },
+    ondragleave: (e) => { if (!root.contains(e.relatedTarget)) unmark(); },
+    ondrop(e) { if (!dragged) return; e.preventDefault(); const d = dragged, l = landing(e); dragged = null; unmark(); if (l) movePad(d, l.pad, l.after); } },
     h('div', { class: 'toolbar' }, title, h('div', { class: 'search' }, icon('search'), search), sortBox, arrange, choose, addBtn), banner, filters, grid);
   const draw = () => keepFocus(root, () => flip(grid, 'data-pad', render));
   /** Finds the column count that gives the biggest pads without scrolling, and the widest rows among equals. */
@@ -152,12 +162,12 @@ export function boardPage() {
     const chip = (g, label) => h('button', { type: 'button', class: 'chip', 'aria-pressed': String(ui.group === g), onclick: () => { ui.group = g; draw(); } }, label);
     filters.replaceChildren(...(groups.length ? [chip('', 'All'), ...groups.map((g) => chip(g, g))] : []));
     const offer = all.length && gameMic.state === 'off' && !store.s.app.gameMicHidden;
-    banner.replaceChildren(...(ui.selecting ? [selectionBar()] : offer ? [h('div', { class: 'banner' }, icon('mic'), h('p', { class: 'grow' }, 'Play these sounds in games and voice chat through your microphone.'), button('Turn on Game mic', () => { go('gamemic'); turnOn(); }, { kind: 'primary' }), iconButton('close', 'Hide this', () => { store.s.app.gameMicHidden = true; commit('board'); }))] : []));
+    banner.replaceChildren(...(ui.selecting ? [selectionBar()] : offer ? [h('div', { class: 'banner offer' }, icon('mic'), h('p', { class: 'grow' }, 'Play these sounds in games and voice chat through your microphone.'), button('Turn on Game mic', () => { go('gamemic'); turnOn(); }), iconButton('close', 'Hide this', () => { store.s.app.gameMicHidden = true; commit('board'); }))] : []));
     addBtn.classList.toggle('primary', !!all.length); // an empty board has its own main button
     const list = visiblePads();
     if (list.length) grid.replaceChildren(...list.map(padView));
     else if (all.length) grid.replaceChildren(h('div', { class: 'empty' }, h('h2', {}, 'No sounds match'), h('p', {}, 'Try another word, or clear the filter.'), button('Show all sounds', () => { ui.search = search.value = ''; ui.group = ''; draw(); })));
-    else grid.replaceChildren(h('div', { class: 'empty' }, h('h2', {}, 'This board is empty'), h('p', {}, `${window.desktop ? 'Search meme sites, or drop' : 'Drop'} audio files anywhere in this window. Most audio files work, and so do videos.`), h('div', { class: 'row' }, ...(window.desktop ? [button('Search memes', memeDialog, { kind: 'primary', ico: 'search' })] : []), button('Choose files', pickSounds, { kind: window.desktop ? '' : 'primary', ico: 'plus' }), button('Record', recordDialog, { ico: 'mic' }), rescue())));
+    else grid.replaceChildren(h('div', { class: 'empty' }, h('h2', {}, 'This board is empty'), h('p', {}, `${window.desktop ? 'Search meme sites, or drop' : 'Drop'} audio files anywhere in this window. Most audio files work, and so do videos.`), h('div', { class: 'row' }, ...(window.desktop ? [button('Search memes', () => memeDialog(), { kind: 'primary', ico: 'search' })] : []), button('Choose files', pickSounds, { kind: window.desktop ? '' : 'primary', ico: 'plus' }), button('Record', recordDialog, { ico: 'mic' }), rescue())));
     fit();
     markPlaying();
   }

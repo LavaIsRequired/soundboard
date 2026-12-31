@@ -72,11 +72,12 @@ export const normalizeTrack = (r = {}, i = 0) => ({ id: str(r.id) || uid(), name
 export const normalizeMix = (r = {}) => ({ id: str(r.id) || uid(), name: str(r.name, 'My mix', 40) || 'My mix', bpm: num(r.bpm, 40, 300, 120), snap: SNAPS.some(([k]) => k === r.snap) ? r.snap : 'clips', padId: str(r.padId), tracks: Array.isArray(r.tracks) && r.tracks.length ? r.tracks.slice(0, 32).map(normalizeTrack) : [normalizeTrack({}, 0), normalizeTrack({}, 1)] });
 /** Every stored file something still needs: sounds, pictures and Studio clips. */
 export const filesUsed = (s) => [...new Set([...(s.profiles ?? []).flatMap((p) => p.pads.flatMap((x) => [x.fileId, x.image])), ...(s.mixes ?? []).flatMap((m) => m.tracks.flatMap((t) => t.clips.map((c) => c.fileId)))].filter(Boolean))];
-function normalizeState(r = {}) {
+export function normalizeState(r = {}) {
   const mixes = (Array.isArray(r.mixes) ? r.mixes : []).map(normalizeMix);
   const profiles = (Array.isArray(r.profiles) ? r.profiles : []).map(normalizeProfile), configs = (Array.isArray(r.configs) ? r.configs : []).map(normalizeConfig);
   if (!profiles.length) profiles.push(normalizeProfile({ name: 'Main board' }));
   if (!configs.length) configs.push(normalizeConfig({ name: 'Default' }));
+  for (const p of profiles) if (!configs.some((c) => c.id === p.configId)) p.configId = null;
   return {
     version: 1, profiles, configs, presets: (Array.isArray(r.presets) ? r.presets : []).map(normalizePreset),
     mixes, activeMix: mixes.some((x) => x.id === r.activeMix) ? r.activeMix : mixes[0]?.id ?? '',
